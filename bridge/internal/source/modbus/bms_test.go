@@ -189,11 +189,11 @@ func TestClientBMSMirrorsAreDistinctUncachedAndKeepExactBudgets(t *testing.T) {
 						t.Fatalf("unvalidated field %s published", key)
 					}
 				}
-				wantReads := 25
+				wantReads := 4
 				if fetch == 0 {
-					wantReads = 27
+					wantReads = 6
 					if metadata {
-						wantReads = 31
+						wantReads = 10
 					}
 				}
 				conn := dialer.connection(fetch)

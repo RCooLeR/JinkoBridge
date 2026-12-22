@@ -19,6 +19,7 @@ type State struct {
 	sourceName        string
 	snapshot          *model.Snapshot
 	lastPollDuration  time.Duration
+	modbusPoll        source.ModbusPoll
 	lastError         string
 	lastSuccessAt     time.Time
 	lastPollSuccessAt time.Time
@@ -31,6 +32,7 @@ type Status struct {
 	SourceName          string
 	Snapshot            *model.Snapshot
 	LastPollDuration    time.Duration
+	ModbusPoll          source.ModbusPoll
 	LastError           string
 	LastSourceSuccessAt time.Time
 	LastPollSuccessAt   time.Time
@@ -56,6 +58,7 @@ func (s *State) Status() Status {
 		SourceName:          s.sourceName,
 		Snapshot:            s.snapshot,
 		LastPollDuration:    s.lastPollDuration,
+		ModbusPoll:          s.modbusPoll,
 		LastError:           s.lastError,
 		LastSourceSuccessAt: s.lastSuccessAt,
 		LastPollSuccessAt:   s.lastPollSuccessAt,
@@ -157,21 +160,23 @@ func noSuccessfulPollMonitorInterval(window time.Duration) time.Duration {
 
 func (r *Runner) pollOnce(ctx context.Context) {
 	start := time.Now()
+	pollCtx, modbus := source.TrackModbusRequests(ctx)
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			r.recordFailure(ctx, fmt.Errorf("poll panic: %v", recovered), time.Since(start))
+			r.recordFailure(ctx, fmt.Errorf("poll panic: %v", recovered), time.Since(start), *modbus)
 		}
 	}()
 
-	snapshot, err := r.src.Fetch(ctx)
+	snapshot, err := r.src.Fetch(pollCtx)
 	duration := time.Since(start)
 	if err != nil {
-		r.recordFailure(ctx, err, duration)
+		r.recordFailure(ctx, err, duration, *modbus)
 		return
 	}
 
 	r.state.mu.Lock()
 	r.state.snapshot = snapshot
+	r.state.modbusPoll = *modbus
 	r.state.lastPollDuration = duration
 	r.state.lastSuccessAt = snapshot.CollectedAt
 	r.state.lastPollSuccessAt = time.Now()
@@ -189,15 +194,20 @@ func (r *Runner) pollOnce(ctx context.Context) {
 			log.Warn().Err(observerErr).Str("source", snapshot.Source).Msg("poll observer failed")
 		}
 	}
-	log.Info().Str("source", snapshot.Source).Int("metric_count", len(snapshot.Metrics)).Dur("duration", duration).Msg("poll succeeded")
+	event := log.Info().Str("source", snapshot.Source).Int("metric_count", len(snapshot.Metrics)).Dur("duration", duration)
+	if modbus.Attempted {
+		event.Int("modbus_requests", modbus.Requests)
+	}
+	event.Msg("poll succeeded")
 }
 
-func (r *Runner) recordFailure(ctx context.Context, err error, duration time.Duration) {
+func (r *Runner) recordFailure(ctx context.Context, err error, duration time.Duration, modbus source.ModbusPoll) {
 	var lastPollSuccessAt time.Time
 	var lastError string
 
 	r.state.mu.Lock()
 	r.state.lastPollDuration = duration
+	r.state.modbusPoll = modbus
 	r.state.up = false
 	r.state.errorCount++
 	r.state.lastError = err.Error()
@@ -206,7 +216,11 @@ func (r *Runner) recordFailure(ctx context.Context, err error, duration time.Dur
 	lastError = r.state.lastError
 	r.state.mu.Unlock()
 
-	log.Error().Err(err).Str("source", r.src.Name()).Dur("duration", duration).Msg("poll failed")
+	event := log.Error().Err(err).Str("source", r.src.Name()).Dur("duration", duration)
+	if modbus.Attempted {
+		event.Int("modbus_requests", modbus.Requests)
+	}
+	event.Msg("poll failed")
 	for _, observer := range r.observers {
 		if observer == nil {
 			continue

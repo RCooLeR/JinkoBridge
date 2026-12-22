@@ -50,9 +50,11 @@ The BMS mirror read adds charge voltage, discharge-current limit and measured
 BMS voltage, and supplies independent BMS SOC/temperature instead of inverter
 aliases. Unverified BMS-current encoding and zero-only fields stay unpublished.
 The core contains up to 97 numeric metrics (86 when unvalidated generator
-readings are omitted); requests are 31 first / 25 subsequent
-with metadata, or 27 first / 25 subsequent without it. Output active-power
-halves are read together in one response to avoid inter-request sign mismatches.
+readings are omitted). The first poll uses 10 requests with metadata or six
+without it. Subsequent polls use four fixed FC03 requests for generator mode,
+BMS mirrors, status and battery data (R500–600), and power (R604–708).
+Both halves of each power reading come from one reply. A sign mismatch omits
+the affected power group while fresh battery measurements remain available.
 
 In `serve`, Jinko OAuth expiry tracking—and token rotation when refresh is
 configured—continues in the background even while Modbus wins every telemetry

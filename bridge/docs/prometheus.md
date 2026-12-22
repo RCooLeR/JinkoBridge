@@ -65,8 +65,15 @@ environment:
 | `<prefix>_last_poll_success_timestamp_seconds` | Gauge | `source` | Unix timestamp when the exporter last completed a successful poll. |
 | `<prefix>_last_source_sync_timestamp_seconds` | Gauge | `source` | Upstream collection timestamp of the last accepted snapshot, labeled by its selected source. Keeps `source` even when source labels are otherwise dropped. |
 | `<prefix>_poll_duration_seconds` | Gauge | `source` | Duration of the latest poll in seconds. |
+| `<prefix>_modbus_requests_per_poll` | Gauge | None | Fully written FC03 requests in the last completed inverter poll, including requests that received invalid replies or led to cloud fallback. |
 | `<prefix>_request_errors_total` | Counter | `source` | Total failed polls since process start. |
 | `<prefix>_metric` | Gauge | `source`, `device_sn`, `group`, `key`, `name`, `unit` | Numeric telemetry values from the current snapshot. |
+
+The Modbus count resets for each inverter poll and matches the `modbus_requests`
+log field. A complete first poll sends 10 requests (six without metadata).
+Later complete polls send four. Heartbeats and short writes do not count.
+If the TCP dial fails, the gauge reports `0`. It is absent before the first
+completed poll or if the latest poll skipped Modbus.
 
 ## Example Output
 

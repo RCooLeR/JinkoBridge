@@ -39,6 +39,28 @@ func newValidationTestObserver(now *time.Time, records *[]modbusValidationRecord
 	}}
 }
 
+func TestModbusValidationEvidenceSharedStatusWindow(t *testing.T) {
+	now := time.Now()
+	var records []modbusValidationRecord
+	observer := newValidationTestObserver(&now, &records)
+	snapshot := validationSnapshot()
+	e := snapshot.ModbusEvidence
+	e.AlertWindow = e.RelayWindow
+	observer.observe(snapshot)
+	if len(records) != 0 {
+		t.Fatal("accepted overlapping windows from different status reads")
+	}
+	e.RunStateWindow = e.RelayWindow
+	observer.observe(snapshot)
+	if len(records) != 1 || !slices.Equal(records[0].Reasons, []string{"first_complete_sample"}) {
+		t.Fatalf("shared status window lost the first complete sample: %#v", records)
+	}
+	e.BMSWindow = e.RelayWindow
+	if validModbusValidationEvidence(snapshot) {
+		t.Fatal("accepted a BMS read overlapping the shared status block")
+	}
+}
+
 func TestModbusValidationEvidenceMilestonesPreserveRawWords(t *testing.T) {
 	now := time.Now()
 	var records []modbusValidationRecord

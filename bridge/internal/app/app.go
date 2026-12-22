@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/RCooLeR/jinko-exporter/bridge/internal/alert"
+	"github.com/RCooLeR/jinko-exporter/bridge/internal/buildinfo"
 	"github.com/RCooLeR/jinko-exporter/bridge/internal/config"
 	"github.com/RCooLeR/jinko-exporter/bridge/internal/hamqtt"
 	"github.com/RCooLeR/jinko-exporter/bridge/internal/poller"
@@ -43,9 +44,10 @@ const (
 
 func Run(args []string) int {
 	command := &cli.Command{
-		Name:  "jinko-exporter",
-		Usage: "Poll solar data from Jinko detail API, Solarman OpenAPI, or the locked read-only Modbus profile and expose Prometheus metrics",
-		Flags: config.Flags(),
+		Name:    "jinko-exporter",
+		Version: buildinfo.Version,
+		Usage:   "Poll solar data from Jinko detail API, Solarman OpenAPI, or the locked read-only Modbus profile and expose Prometheus metrics",
+		Flags:   config.Flags(),
 		Before: func(ctx context.Context, cmd *cli.Command) (context.Context, error) {
 			setupLogger(cmd.String("log-level"))
 			return ctx, nil
@@ -248,6 +250,9 @@ func runServe(parent context.Context, cfg config.Config) error {
 	}()
 
 	log.Info().
+		Str("version", buildinfo.Version).
+		Str("commit", buildinfo.Commit).
+		Str("build_date", buildinfo.Date).
 		Str("source_priority", src.Name()).
 		Str("listen", cfg.ListenAddress).
 		Str("metrics_path", cfg.MetricsPath).
