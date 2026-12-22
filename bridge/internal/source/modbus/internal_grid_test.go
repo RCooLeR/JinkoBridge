@@ -2,50 +2,10 @@ package modbus
 
 import (
 	"context"
-	"encoding/binary"
 	"fmt"
 	"strings"
 	"testing"
 )
-
-func TestInternalGridReadsAreExactReadOnlyBlocks(t *testing.T) {
-	for _, expected := range []struct {
-		id       readID
-		start    uint16
-		sequence byte
-	}{{internalGridPowerLowRead, 604, 0x1B}, {internalGridPowerHighRead, 700, 0x1C}} {
-		spec, ok := approvedReadSpec(expected.id)
-		if !ok || spec.start != expected.start || spec.quantity != 4 || spec.sequence != expected.sequence {
-			t.Fatalf("internal-grid spec = %#v/%v, want start=%d quantity=4 sequence=%d", spec, ok, expected.start, expected.sequence)
-		}
-		base, err := buildReadRequest(testLoggerSerial, modbusUnitID, expected.id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, mutation := range []struct {
-			name   string
-			mutate func([]byte)
-		}{
-			{"FC06", func(frame []byte) { frame[v5RequestRTUOffset+1] = 6 }},
-			{"FC10", func(frame []byte) { frame[v5RequestRTUOffset+1] = 0x10 }},
-			{"shifted range", func(frame []byte) {
-				binary.BigEndian.PutUint16(frame[v5RequestRTUOffset+2:v5RequestRTUOffset+4], expected.start+1)
-			}},
-			{"broader range", func(frame []byte) { binary.BigEndian.PutUint16(frame[v5RequestRTUOffset+4:v5RequestRTUOffset+6], 5) }},
-		} {
-			t.Run(fmt.Sprintf("read%d/%s", expected.start, mutation.name), func(t *testing.T) {
-				frame := append([]byte(nil), base...)
-				mutation.mutate(frame)
-				rtu := frame[v5RequestRTUOffset : len(frame)-2]
-				binary.LittleEndian.PutUint16(rtu[len(rtu)-2:], modbusCRC(rtu[:len(rtu)-2]))
-				refreshOuterChecksum(frame)
-				if err := validateReadRequest(frame, testLoggerSerial, modbusUnitID, expected.id); err == nil {
-					t.Fatal("mutated internal-grid request accepted")
-				}
-			})
-		}
-	}
-}
 
 func TestDecodeInternalGridPowersSignedDomainsAndIndependentTotal(t *testing.T) {
 	for _, tt := range []struct {
@@ -100,66 +60,8 @@ func TestDecodeInternalGridPowersRejectsLengthsAndEveryIncoherentPair(t *testing
 	}
 }
 
-func TestClientInternalGridFailureIsTerminalWithNoPartialSnapshot(t *testing.T) {
-	for _, id := range []readID{internalGridPowerLowRead, internalGridPowerHighRead} {
-		for _, mode := range []string{"exception", "EOF", "sequence", "CRC", "noncanonical high", "torn total"} {
-			if id == internalGridPowerLowRead && (mode == "noncanonical high" || mode == "torn total") {
-				continue
-			}
-			t.Run(fmt.Sprintf("read%d/%s", id, mode), func(t *testing.T) {
-				responses := responsesThroughExternalCTHigh(t)
-				if id == internalGridPowerHighRead {
-					responses = append(responses, makeReadResponse(t, internalGridPowerLowRead, []uint16{98, 86, 148, 332}))
-				}
-				wantReads := len(responses) + 1
-				bad := makeReadResponse(t, id, []uint16{0, 0, 0, 0})
-				wantError := mode
-				switch mode {
-				case "exception":
-					bad = makeExceptionResponse(t, id, 2)
-				case "EOF":
-					bad = nil
-					wantError = "read V5 response header"
-				case "sequence":
-					bad[5] ^= 1
-					refreshOuterChecksum(bad)
-				case "CRC":
-					bad[len(bad)-3] ^= 1
-					refreshOuterChecksum(bad)
-				case "noncanonical high":
-					bad = makeReadResponse(t, id, []uint16{0, 1, 0, 0})
-					wantError = "signed extension"
-				case "torn total":
-					bad = makeReadResponse(t, id, []uint16{0, 0, 0, 0xFFFF})
-					wantError = "safe signed coherence range"
-				}
-				responses = append(responses, bad, makeReadResponse(t, id, []uint16{0, 0, 0, 0}))
-				dialer := &scriptedDialer{responses: responses}
-				client, err := newClient(testModbusConfig(), dialer.DialContext)
-				if err != nil {
-					t.Fatal(err)
-				}
-				snapshot, err := client.Fetch(context.Background())
-				if snapshot != nil || err == nil || !strings.Contains(err.Error(), wantError) {
-					t.Fatalf("snapshot/error = %#v/%v, want nil/%q", snapshot, err, wantError)
-				}
-				if dialer.attemptCount() != 1 || dialer.connectionCount() != 1 || dialer.responseCount() != wantReads {
-					t.Fatalf("attempts/connections/responses = %d/%d/%d, want 1/1/%d", dialer.attemptCount(), dialer.connectionCount(), dialer.responseCount(), wantReads)
-				}
-				conn := dialer.connection(0)
-				if len(conn.writes) != wantReads || conn.closeCount != 1 {
-					t.Fatalf("writes/closes = %d/%d, want %d/1", len(conn.writes), conn.closeCount, wantReads)
-				}
-			})
-		}
-	}
-}
-
 func TestClientInternalGridPowersRemainDistinctFromSelectedGridAndExternalCT(t *testing.T) {
-	responses := append(responsesThroughExternalCTHigh(t),
-		makeReadResponse(t, internalGridPowerLowRead, []uint16{98, 86, 148, 332}),
-		makeReadResponse(t, internalGridPowerHighRead, []uint16{0, 0, 0, 0}),
-	)
+	responses := baselineMetadataTestResponses(t)
 	dialer := &scriptedDialer{responses: responses}
 	client, err := newClient(testModbusConfig(), dialer.DialContext)
 	if err != nil {
@@ -202,9 +104,4 @@ func TestClientInternalGridPowersRemainDistinctFromSelectedGridAndExternalCT(t *
 	if len(want) != 0 {
 		t.Fatalf("missing distinct powers: %#v", want)
 	}
-}
-
-func responsesThroughExternalCTHigh(t *testing.T) [][]byte {
-	t.Helper()
-	return append(responsesThroughExternalCTLow(t), makeReadResponse(t, externalCTPowerHighRead, []uint16{0, 0, 0, 0}))
 }

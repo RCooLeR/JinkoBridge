@@ -74,7 +74,15 @@ jobs:
         run: docker buildx build --check -f bridge/Dockerfile bridge
 
       - name: Build bridge image
-        run: docker buildx build --load --platform linux/amd64 --build-arg VERSION=ci --build-arg "COMMIT=${GITHUB_SHA}" --build-arg "DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" -f bridge/Dockerfile -t jinko-exporter:ci bridge
+        run: docker buildx build --load --platform linux/amd64 --build-arg BUILD_METADATA=provided --build-arg VERSION=ci --build-arg "COMMIT=${GITHUB_SHA}" --build-arg "DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" -f bridge/Dockerfile -t jinko-exporter:ci bridge
+
+      - name: Check explicit and automatic versions
+        run: |
+          test "$(docker run --rm jinko-exporter:ci --version)" = "jinko-exporter version ci"
+          docker buildx build --load --platform linux/amd64 \
+            --build-arg VERSION=stale --build-arg COMMIT=stale --build-arg DATE=stale \
+            -f bridge/Dockerfile -t jinko-exporter:local bridge
+          docker run --rm jinko-exporter:local --version | grep -Ex 'jinko-exporter version local\+sha\.[0-9a-f]{16}'
 
   cards:
     name: cards (${{ matrix.directory }})

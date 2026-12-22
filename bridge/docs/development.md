@@ -81,7 +81,19 @@ Build from the repository root:
 docker build -f bridge/Dockerfile -t rcooler/jinko-exporter:local bridge
 ```
 
-The Docker build uses a Go 1.27.4/Alpine 3.24 builder and an Alpine 3.24.3 runtime, both pinned to multi-platform image digests. BuildKit caches Go modules and compilation artifacts between builds. The final image contains the statically linked bridge and CA certificates, runs as the fixed non-root user `65532:65532`, and includes the bridge healthcheck.
+The Docker build uses a Go 1.27.5/Alpine 3.24 builder and an Alpine 3.24.4 runtime, both pinned to multi-platform image digests. BuildKit caches Go modules and compilation artifacts between builds. The final image contains the statically linked bridge and CA certificates, runs as the fixed non-root user `65532:65532`, and includes the bridge healthcheck.
+
+Local Docker builds default to `BUILD_METADATA=source`. This ignores any
+`VERSION`, `COMMIT` and `DATE` arguments left in Compose. The version is
+`local+sha.` followed by the first 16 lowercase hexadecimal digits of the
+SHA-256 digest of `Dockerfile`, `go.mod`, `go.sum`, `main.go` and non-test Go
+files under `internal/` in the bridge build context. The commit is `unknown`
+and the date is the UTC build timestamp.
+
+Check the startup log, run `docker run --rm rcooler/jinko-exporter:local --version`
+or inspect the `version` label on [`<prefix>_build_info`](./prometheus.md#exported-metric-families).
+CI sets `BUILD_METADATA=provided` to use its `VERSION`, `COMMIT` and `DATE`
+arguments. GoReleaser continues to supply its own release metadata.
 
 ## Home Assistant Cards
 

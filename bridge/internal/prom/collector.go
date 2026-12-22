@@ -28,6 +28,7 @@ type Collector struct {
 	lastPollSuccessDesc          *prometheus.Desc
 	lastSourceSyncDesc           *prometheus.Desc
 	pollDurationDesc             *prometheus.Desc
+	modbusRequestsPerPollDesc    *prometheus.Desc
 	errorCountDesc               *prometheus.Desc
 	valueDesc                    *prometheus.Desc
 	metadataInfoDesc             *prometheus.Desc
@@ -129,6 +130,11 @@ func NewCollector(prefix string, state *poller.State, dropSourceLabel bool, opti
 			sourceLabels,
 			nil,
 		),
+		modbusRequestsPerPollDesc: prometheus.NewDesc(
+			prefix+"_modbus_requests_per_poll",
+			"Complete FC03 requests sent during the last finished inverter poll, including requests with failed replies.",
+			nil, nil,
+		),
 		errorCountDesc: prometheus.NewDesc(
 			prefix+"_request_errors_total",
 			"Total number of poll errors.",
@@ -194,6 +200,7 @@ func (c *Collector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- c.lastPollSuccessDesc
 	ch <- c.lastSourceSyncDesc
 	ch <- c.pollDurationDesc
+	ch <- c.modbusRequestsPerPollDesc
 	ch <- c.errorCountDesc
 	ch <- c.valueDesc
 	ch <- c.metadataInfoDesc
@@ -239,6 +246,9 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 	ch <- prometheus.MustNewConstMetric(c.pollCountDesc, prometheus.CounterValue, float64(status.SuccessCount), c.pollCountLabelValues(sourceName, "success")...)
 	ch <- prometheus.MustNewConstMetric(c.pollCountDesc, prometheus.CounterValue, float64(status.ErrorCount), c.pollCountLabelValues(sourceName, "error")...)
 	ch <- prometheus.MustNewConstMetric(c.pollDurationDesc, prometheus.GaugeValue, status.LastPollDuration.Seconds(), c.sourceLabelValues(sourceName)...)
+	if status.ModbusPoll.Attempted {
+		ch <- prometheus.MustNewConstMetric(c.modbusRequestsPerPollDesc, prometheus.GaugeValue, float64(status.ModbusPoll.Requests))
+	}
 	ch <- prometheus.MustNewConstMetric(c.errorCountDesc, prometheus.CounterValue, float64(status.ErrorCount), c.sourceLabelValues(sourceName)...)
 	if !status.LastSourceSuccessAt.IsZero() {
 		syncTimestamp := float64(status.LastSourceSuccessAt.Unix())
