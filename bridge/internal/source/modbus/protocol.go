@@ -10,8 +10,8 @@ const (
 	v5RequestLength     = 36
 	v5RequestRTUOffset  = 26
 	v5ResponseRTUOffset = 25
-	// Largest allowlisted response: output registers 627-695 in one frame.
-	maxV5FrameLength  = v5ResponseRTUOffset + 5 + 69*2 + 2
+	// Largest allowlisted response: registers 604-708 in one frame.
+	maxV5FrameLength  = v5ResponseRTUOffset + 5 + powerBlockSize*2 + 2
 	v5HeartbeatLength = 14
 	// Heartbeats are asynchronous logger traffic, not another Modbus request.
 	maxV5HeartbeatsPerFetch = 4

@@ -16,63 +16,29 @@ import (
 )
 
 func TestClientFetchUsesOnlyLiveVerifiedReads(t *testing.T) {
+	firstPower := testPowerWords()
+	copy(firstPower[650-604:], []uint16{80, 80, 83, 251})
+	copy(firstPower[609-604:], liveGridFrequencyCurrentWords())
 	firstEnergy := liveEnergyWords()
 	secondEnergy := liveEnergyWords()
 	secondEnergy[15]++
-	dialer := &scriptedDialer{responses: [][]byte{
-		makeReadResponse(t, deviceTypeRead, []uint16{0x0006}),
-		makeReadResponse(t, capabilityRead, []uint16{0xD4C0, 0x0001, 0x0203}),
-		makeReadResponse(t, generatorPortModeRead, []uint16{0}),
-		makeReadResponse(t, generatorEnergyRead, make([]uint16, 4)),
-		makeReadResponse(t, generatorElectricalRead, make([]uint16, 11)),
-		makeReadResponse(t, loadVoltageRead, liveLoadVoltageWords()),
-		makeReadResponse(t, upsPowerHighRead, []uint16{0, 0, 0, 0}),
-		makeReadResponse(t, directLoadPowerLowRead, []uint16{80, 80, 83, 251}),
-		makeReadResponse(t, loadFrequencyRead, liveLoadFrequencyWords()),
-		makeReadResponse(t, gridVoltageRead, []uint16{2504, 2411, 2368}),
-		makeReadResponse(t, gridPowerLowRead, importGridPowerLowWords()),
-		makeReadResponse(t, gridPowerHighRead, []uint16{0, 0, 0, 0}),
-		makeReadResponse(t, outputBlockRead, outputBlockWords(liveOutputScalarWords(), liveOutputPowerHighWords())),
-		makeReadResponse(t, pvInputRead, livePVInputWords()),
-		makeReadResponse(t, inverterTemperatureRead, liveInverterTemperatureWords()),
-		makeReadResponse(t, batteryTemperatureRead, []uint16{1280}),
-		makeReadResponse(t, batteryVoltageSOCRead, []uint16{6017, 100}),
-		makeReadResponse(t, batteryFlowRead, []uint16{9, 16}),
-		makeReadResponse(t, bmsMirrorsRead, capturedBMSMirrorWords()),
-		makeReadResponse(t, energyRead, firstEnergy),
-		makeReadResponse(t, relayStatusRead, []uint16{1, 7}),
-		makeReadResponse(t, warningFaultRead, make([]uint16, 6)),
-		makeReadResponse(t, runStateRead, []uint16{2, 0x0001, 0x7FFF, 0x8000, 0xFFFE, 0xFFFF}),
-		makeReadResponse(t, gridFrequencyCurrentRead, liveGridFrequencyCurrentWords()),
-		makeReadResponse(t, externalCTPowerHighRead, []uint16{0, 0, 0, 0}),
-		makeReadResponse(t, internalGridPowerLowRead, []uint16{98, 86, 148, 332}),
-		makeReadResponse(t, internalGridPowerHighRead, []uint16{0, 0, 0, 0}),
-		makeReadResponse(t, generatorPortModeRead, []uint16{0}),
-		makeReadResponse(t, generatorEnergyRead, make([]uint16, 4)),
-		makeReadResponse(t, generatorElectricalRead, make([]uint16, 11)),
-		makeReadResponse(t, loadVoltageRead, nightLoadVoltageWords()),
-		makeReadResponse(t, upsPowerHighRead, []uint16{0, 0, 0, 0}),
-		makeReadResponse(t, directLoadPowerLowRead, nightDirectLoadPowerLowWords()),
-		makeReadResponse(t, loadFrequencyRead, nightLoadFrequencyWords()),
-		makeReadResponse(t, gridVoltageRead, []uint16{2505, 2412, 2369}),
-		makeReadResponse(t, gridPowerLowRead, exportGridPowerLowWords()),
-		makeReadResponse(t, gridPowerHighRead, []uint16{0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF}),
-		makeReadResponse(t, outputBlockRead, outputBlockWords(nightOutputScalarWords(), nightOutputPowerHighWords())),
-		makeReadResponse(t, pvInputRead, nightPVInputWords()),
-		makeReadResponse(t, inverterTemperatureRead, nightInverterTemperatureWords()),
-		makeReadResponse(t, batteryTemperatureRead, []uint16{1281}),
-		makeReadResponse(t, batteryVoltageSOCRead, []uint16{6018, 99}),
-		makeReadResponse(t, batteryFlowRead, []uint16{0xFFF7, 0xFFF0}),
-		makeReadResponse(t, bmsMirrorsRead, capturedBMSMirrorWords()),
-		makeReadResponse(t, energyRead, secondEnergy),
-		makeReadResponse(t, relayStatusRead, []uint16{0xFFF0, 0xFFFF}),
-		makeReadResponse(t, warningFaultRead, []uint16{1, 2, 3, 4, 0x8000, 0xFFFF}),
-		makeReadResponse(t, runStateRead, []uint16{5, 5, 4, 3, 2, 1}),
-		makeReadResponse(t, gridFrequencyCurrentRead, syntheticSignedExternalCTWords()),
-		makeReadResponse(t, externalCTPowerHighRead, []uint16{0xFFFF, 0, 0xFFFF, 0xFFFF}),
-		makeReadResponse(t, internalGridPowerLowRead, []uint16{0xFFF6, 20, 0xFFE2, 0xFFEB}),
-		makeReadResponse(t, internalGridPowerHighRead, []uint16{0xFFFF, 0, 0xFFFF, 0xFFFF}),
-	}}
+	firstStatus := testStatusWords()
+	copy(firstStatus[1:], []uint16{1, 0x7fff, 0x8000, 0xfffe, 0xffff})
+	secondStatus := testStatusWords()
+	copy(secondStatus, []uint16{5, 5, 4, 3, 2, 1})
+	copy(secondStatus[514-500:], secondEnergy)
+	copy(secondStatus[540-500:], nightInverterTemperatureWords())
+	copy(secondStatus[551-500:], []uint16{0xfff0, 0xffff, 1, 2, 3, 4, 0x8000, 0xffff})
+	copy(secondStatus[586-500:], []uint16{1281, 6018, 99})
+	copy(secondStatus[590-500:], []uint16{0xfff7, 0xfff0})
+	copy(secondStatus[598-500:], []uint16{2505, 2412, 2369})
+	firstResponses := baselineMetadataTestResponses(t)
+	firstResponses[4] = makeReadResponse(t, statusBlockRead, firstStatus)
+	firstResponses[5] = makeReadResponse(t, powerBlockRead, firstPower)
+	secondResponses := baselineMetadataTestResponses(t)
+	secondResponses[4] = makeReadResponse(t, statusBlockRead, secondStatus)
+	secondResponses[5] = makeReadResponse(t, powerBlockRead, nightPowerWords())
+	dialer := &scriptedDialer{responses: append(firstResponses, secondResponses[2:]...)}
 	client, err := newClient(testModbusConfig(), dialer.DialContext)
 	if err != nil {
 		t.Fatal(err)
@@ -115,11 +81,11 @@ func TestClientFetchUsesOnlyLiveVerifiedReads(t *testing.T) {
 	if firstDeadline.IsZero() {
 		t.Fatal("first Fetch connection deadline is zero")
 	}
-	if got := len(dialer.connection(0).writes); got != 27 {
-		t.Fatalf("first Fetch writes = %d, want 27", got)
+	if got := len(dialer.connection(0).writes); got != 6 {
+		t.Fatalf("first Fetch writes = %d, want 6", got)
 	}
-	if got := dialer.responseCount(); got != 27 {
-		t.Fatalf("first Fetch responses consumed = %d, want 27", got)
+	if got := dialer.responseCount(); got != 6 {
+		t.Fatalf("first Fetch responses consumed = %d, want 6", got)
 	}
 
 	second, err := client.Fetch(context.Background())
@@ -157,32 +123,24 @@ func TestClientFetchUsesOnlyLiveVerifiedReads(t *testing.T) {
 	if secondDeadline.IsZero() || secondDeadline.Before(firstDeadline) {
 		t.Fatalf("second Fetch deadline = %s, want a non-regressing deadline relative to %s", secondDeadline, firstDeadline)
 	}
-	if got := len(dialer.connection(1).writes); got != 25 {
-		t.Fatalf("second Fetch writes = %d, want 25 (profile gates cached; generator mode uncached)", got)
+	if got := len(dialer.connection(1).writes); got != 4 {
+		t.Fatalf("second Fetch writes = %d, want 4 (profile gates cached; generator mode uncached)", got)
 	}
-	if got := dialer.responseCount(); got != 52 {
-		t.Fatalf("total responses consumed = %d, want 52", got)
+	if got := dialer.responseCount(); got != 10 {
+		t.Fatalf("total responses consumed = %d, want 10", got)
 	}
 
 	expectedReads := []readID{
 		deviceTypeRead, capabilityRead,
-		generatorPortModeRead, generatorEnergyRead, generatorElectricalRead,
-		loadVoltageRead, upsPowerHighRead, directLoadPowerLowRead, loadFrequencyRead, gridVoltageRead, gridPowerLowRead, gridPowerHighRead, outputBlockRead, pvInputRead, inverterTemperatureRead,
-		batteryTemperatureRead, batteryVoltageSOCRead, batteryFlowRead, bmsMirrorsRead, energyRead, relayStatusRead, warningFaultRead, runStateRead, gridFrequencyCurrentRead,
-		externalCTPowerHighRead,
-		internalGridPowerLowRead, internalGridPowerHighRead,
-		generatorPortModeRead, generatorEnergyRead, generatorElectricalRead,
-		loadVoltageRead, upsPowerHighRead, directLoadPowerLowRead, loadFrequencyRead, gridVoltageRead, gridPowerLowRead, gridPowerHighRead, outputBlockRead, pvInputRead, inverterTemperatureRead,
-		batteryTemperatureRead, batteryVoltageSOCRead, batteryFlowRead, bmsMirrorsRead, energyRead, relayStatusRead, warningFaultRead, runStateRead, gridFrequencyCurrentRead,
-		externalCTPowerHighRead,
-		internalGridPowerLowRead, internalGridPowerHighRead,
+		generatorPortModeRead, bmsMirrorsRead, statusBlockRead, powerBlockRead,
+		generatorPortModeRead, bmsMirrorsRead, statusBlockRead, powerBlockRead,
 	}
 	for index, id := range expectedReads {
 		connIndex := 0
 		writeIndex := index
-		if index >= 27 {
+		if index >= 6 {
 			connIndex = 1
-			writeIndex = index - 27
+			writeIndex = index - 6
 		}
 		conn := dialer.connection(connIndex)
 		want, err := buildReadRequest(testLoggerSerial, modbusUnitID, id)
@@ -199,35 +157,14 @@ func TestClientFetchUsesOnlyLiveVerifiedReads(t *testing.T) {
 }
 
 func TestClientFetchAcceptsTwentyKilowattJKSFamilyMemberEndToEnd(t *testing.T) {
-	dialer := &scriptedDialer{responses: [][]byte{
-		makeReadResponse(t, deviceTypeRead, []uint16{0x0006}),
-		makeReadResponse(t, capabilityRead, []uint16{0x0D40, 0x0003, 0x0203}),
-		makeReadResponse(t, generatorPortModeRead, []uint16{0}),
-		makeReadResponse(t, generatorEnergyRead, make([]uint16, 4)),
-		makeReadResponse(t, generatorElectricalRead, make([]uint16, 11)),
-		makeReadResponse(t, loadVoltageRead, boundaryUPSLoadWords()),
-		makeReadResponse(t, upsPowerHighRead, []uint16{0, 0, 0, 0}),
-		makeReadResponse(t, directLoadPowerLowRead, []uint16{20000, 20000, 25535, 65535}),
-		makeReadResponse(t, loadFrequencyRead, liveLoadFrequencyWords()),
-		makeReadResponse(t, gridVoltageRead, []uint16{2504, 2411, 2368}),
-		makeReadResponse(t, gridPowerLowRead, importGridPowerLowWords()),
-		makeReadResponse(t, gridPowerHighRead, []uint16{0, 0, 0, 0}),
-		makeReadResponse(t, outputBlockRead, outputBlockWords(liveOutputScalarWords(), liveOutputPowerHighWords())),
-		makeReadResponse(t, pvInputRead, livePVInputWords()),
-		makeReadResponse(t, inverterTemperatureRead, liveInverterTemperatureWords()),
-		makeReadResponse(t, batteryTemperatureRead, []uint16{1280}),
-		makeReadResponse(t, batteryVoltageSOCRead, []uint16{6017, 100}),
-		makeReadResponse(t, batteryFlowRead, []uint16{9, 16}),
-		makeReadResponse(t, bmsMirrorsRead, capturedBMSMirrorWords()),
-		makeReadResponse(t, energyRead, liveEnergyWords()),
-		makeReadResponse(t, relayStatusRead, []uint16{1, 7}),
-		makeReadResponse(t, warningFaultRead, make([]uint16, 6)),
-		makeReadResponse(t, runStateRead, []uint16{2, 0, 0, 0, 0, 0}),
-		makeReadResponse(t, gridFrequencyCurrentRead, liveGridFrequencyCurrentWords()),
-		makeReadResponse(t, externalCTPowerHighRead, []uint16{0, 0, 0, 0}),
-		makeReadResponse(t, internalGridPowerLowRead, []uint16{98, 86, 148, 332}),
-		makeReadResponse(t, internalGridPowerHighRead, []uint16{0, 0, 0, 0}),
-	}}
+	boundary := testPowerWords()
+	copy(boundary[640-604:], boundaryUPSLoadWords())
+	copy(boundary[650-604:], []uint16{20000, 20000, 25535, 65535})
+	copy(boundary[609-604:], liveGridFrequencyCurrentWords())
+	responses := baselineMetadataTestResponses(t)
+	responses[1] = makeReadResponse(t, capabilityRead, []uint16{0x0D40, 0x0003, 0x0203})
+	responses[5] = makeReadResponse(t, powerBlockRead, boundary)
+	dialer := &scriptedDialer{responses: responses}
 	client, err := newClient(testModbusConfig(), dialer.DialContext)
 	if err != nil {
 		t.Fatal(err)
@@ -264,11 +201,7 @@ func TestClientFetchAcceptsTwentyKilowattJKSFamilyMemberEndToEnd(t *testing.T) {
 
 	expectedReads := []readID{
 		deviceTypeRead, capabilityRead,
-		generatorPortModeRead, generatorEnergyRead, generatorElectricalRead,
-		loadVoltageRead, upsPowerHighRead, directLoadPowerLowRead, loadFrequencyRead, gridVoltageRead, gridPowerLowRead, gridPowerHighRead, outputBlockRead, pvInputRead, inverterTemperatureRead,
-		batteryTemperatureRead, batteryVoltageSOCRead, batteryFlowRead, bmsMirrorsRead, energyRead, relayStatusRead, warningFaultRead, runStateRead, gridFrequencyCurrentRead,
-		externalCTPowerHighRead,
-		internalGridPowerLowRead, internalGridPowerHighRead,
+		generatorPortModeRead, bmsMirrorsRead, statusBlockRead, powerBlockRead,
 	}
 	if dialer.connectionCount() != 1 || dialer.attemptCount() != 1 {
 		t.Fatalf("connections/attempts = %d/%d, want 1/1", dialer.connectionCount(), dialer.attemptCount())
@@ -289,37 +222,11 @@ func TestClientFetchAcceptsTwentyKilowattJKSFamilyMemberEndToEnd(t *testing.T) {
 }
 
 func TestClientFetchCapabilityMismatchStopsAndDoesNotCacheDeviceCanary(t *testing.T) {
-	dialer := &scriptedDialer{responses: [][]byte{
+	bad := [][]byte{
 		makeReadResponse(t, deviceTypeRead, []uint16{0x0006}),
 		makeReadResponse(t, capabilityRead, []uint16{0xD4C0, 0x0001, 0x0103}),
-		makeReadResponse(t, deviceTypeRead, []uint16{0x0006}),
-		makeReadResponse(t, capabilityRead, []uint16{0xD4C0, 0x0001, 0x0203}),
-		makeReadResponse(t, generatorPortModeRead, []uint16{0}),
-		makeReadResponse(t, generatorEnergyRead, make([]uint16, 4)),
-		makeReadResponse(t, generatorElectricalRead, make([]uint16, 11)),
-		makeReadResponse(t, loadVoltageRead, liveLoadVoltageWords()),
-		makeReadResponse(t, upsPowerHighRead, []uint16{0, 0, 0, 0}),
-		makeReadResponse(t, directLoadPowerLowRead, liveDirectLoadPowerLowWords()),
-		makeReadResponse(t, loadFrequencyRead, liveLoadFrequencyWords()),
-		makeReadResponse(t, gridVoltageRead, []uint16{2504, 2411, 2368}),
-		makeReadResponse(t, gridPowerLowRead, importGridPowerLowWords()),
-		makeReadResponse(t, gridPowerHighRead, []uint16{0, 0, 0, 0}),
-		makeReadResponse(t, outputBlockRead, outputBlockWords(liveOutputScalarWords(), liveOutputPowerHighWords())),
-		makeReadResponse(t, pvInputRead, livePVInputWords()),
-		makeReadResponse(t, inverterTemperatureRead, liveInverterTemperatureWords()),
-		makeReadResponse(t, batteryTemperatureRead, []uint16{1280}),
-		makeReadResponse(t, batteryVoltageSOCRead, []uint16{6017, 100}),
-		makeReadResponse(t, batteryFlowRead, []uint16{9, 16}),
-		makeReadResponse(t, bmsMirrorsRead, capturedBMSMirrorWords()),
-		makeReadResponse(t, energyRead, liveEnergyWords()),
-		makeReadResponse(t, relayStatusRead, []uint16{1, 7}),
-		makeReadResponse(t, warningFaultRead, make([]uint16, 6)),
-		makeReadResponse(t, runStateRead, []uint16{2, 0, 0, 0, 0, 0}),
-		makeReadResponse(t, gridFrequencyCurrentRead, liveGridFrequencyCurrentWords()),
-		makeReadResponse(t, externalCTPowerHighRead, []uint16{0, 0, 0, 0}),
-		makeReadResponse(t, internalGridPowerLowRead, []uint16{98, 86, 148, 332}),
-		makeReadResponse(t, internalGridPowerHighRead, []uint16{0, 0, 0, 0}),
-	}}
+	}
+	dialer := &scriptedDialer{responses: append(bad, baselineMetadataTestResponses(t)...)}
 	client, err := newClient(testModbusConfig(), dialer.DialContext)
 	if err != nil {
 		t.Fatal(err)
@@ -342,8 +249,8 @@ func TestClientFetchCapabilityMismatchStopsAndDoesNotCacheDeviceCanary(t *testin
 	if got := dialer.connectionCount(); got != 2 {
 		t.Fatalf("total connections = %d, want 2 (both gates rerun on the second session)", got)
 	}
-	if got := len(dialer.connection(1).writes); got != 27 {
-		t.Fatalf("second Fetch writes = %d, want 27", got)
+	if got := len(dialer.connection(1).writes); got != 6 {
+		t.Fatalf("second Fetch writes = %d, want 6", got)
 	}
 }
 
@@ -366,22 +273,21 @@ func TestClientFetchWrongCanaryStopsBeforeTelemetry(t *testing.T) {
 
 func TestClientFetchOmitsUnvalidatedGeneratorAndRecovers(t *testing.T) {
 	tests := []struct {
-		name  string
-		index int
-		read  readID
-		words []uint16
+		name     string
+		register int
+		value    uint16
 	}{
-		{name: "port mode", index: 2, read: generatorPortModeRead, words: []uint16{1}},
-		{name: "energy low word", index: 3, read: generatorEnergyRead, words: []uint16{0, 0, 1, 0}},
-		{name: "reported register 539", index: 3, read: generatorEnergyRead, words: []uint16{0, 0, 0, 9}},
-		{name: "electrical", index: 4, read: generatorElectricalRead, words: []uint16{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}},
+		{"port mode", 133, 1},
+		{"energy low word", 538, 1},
+		{"reported register 539", 539, 9},
+		{"electrical", 671, 1},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			baseline := baselineMetadataTestResponses(t)
 			unvalidated := baselineMetadataTestResponses(t)
-			unvalidated[tt.index] = makeReadResponse(t, tt.read, tt.words)
+			changeTestRegister(t, unvalidated, tt.register, tt.value)
 			responses := append(baseline, unvalidated[2:]...)
 			responses = append(responses, baselineMetadataTestResponses(t)[2:]...)
 			dialer := &scriptedDialer{responses: responses}
@@ -396,9 +302,9 @@ func TestClientFetchOmitsUnvalidatedGeneratorAndRecovers(t *testing.T) {
 					t.Fatalf("Fetch %d snapshot/error = %#v/%v", fetch, snapshot, err)
 				}
 				snapshots = append(snapshots, snapshot)
-				wantWrites := 25
+				wantWrites := 4
 				if fetch == 0 {
-					wantWrites = 27
+					wantWrites = 6
 				}
 				if got := len(dialer.connection(fetch).writes); got != wantWrites {
 					t.Fatalf("Fetch %d writes = %d, want %d", fetch, got, wantWrites)
@@ -429,7 +335,7 @@ func TestClientFetchOmitsUnvalidatedGeneratorAndRecovers(t *testing.T) {
 func TestClientFetchStillRejectsMalformedGeneratorResponses(t *testing.T) {
 	responses := baselineMetadataTestResponses(t)
 	responses[2] = makeReadResponse(t, generatorPortModeRead, []uint16{1})
-	responses[3][len(responses[3])-2] ^= 0x01 // corrupt the V5 checksum
+	responses[4][len(responses[4])-2] ^= 0x01 // corrupt the V5 checksum
 	dialer := &scriptedDialer{responses: responses}
 	client, err := newClient(testModbusConfig(), dialer.DialContext)
 	if err != nil {
@@ -439,565 +345,109 @@ func TestClientFetchStillRejectsMalformedGeneratorResponses(t *testing.T) {
 	if err == nil || snapshot != nil {
 		t.Fatalf("malformed response snapshot/error = %#v/%v, want nil/error", snapshot, err)
 	}
-	if dialer.attemptCount() != 1 || len(dialer.connection(0).writes) != 4 {
+	if dialer.attemptCount() != 1 || len(dialer.connection(0).writes) != 5 {
 		t.Fatal("malformed response must stop the fixed plan without retry")
 	}
 }
 
-func TestClientFetchRejectsInvalidOutputPowerResponsesWithoutPartialSnapshot(t *testing.T) {
-	tests := []struct {
-		name      string
-		responses func(*testing.T) [][]byte
-		wantError string
-	}{
-		{
-			name: "output block read exception",
-			responses: func(t *testing.T) [][]byte {
-				responses := responsesThroughOutputBlock(t, liveOutputScalarWords())
-				responses[len(responses)-1] = makeExceptionResponse(t, outputBlockRead, 0x02)
-				return responses
-			},
-			wantError: "read output scalars and powers",
-		},
-		{
-			name: "unsupported positive high word",
-			responses: func(t *testing.T) [][]byte {
-				responses := responsesThroughOutputBlock(t, liveOutputScalarWords())
-				responses[len(responses)-1] = makeReadResponse(t, outputBlockRead, outputBlockWords(liveOutputScalarWords(), []uint16{0, 1, 0, 0, 0}))
-				return responses
-			},
-			wantError: "high word register 692",
-		},
-		{
-			name: "unsupported negative high word",
-			responses: func(t *testing.T) [][]byte {
-				responses := responsesThroughOutputBlock(t, liveOutputScalarWords())
-				responses[len(responses)-1] = makeReadResponse(t, outputBlockRead, outputBlockWords(liveOutputScalarWords(), []uint16{0, 0, 0xFFFE, 0, 0}))
-				return responses
-			},
-			wantError: "high word register 693",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			dialer := &scriptedDialer{responses: tt.responses(t)}
-			client, err := newClient(testModbusConfig(), dialer.DialContext)
-			if err != nil {
-				t.Fatal(err)
-			}
-			snapshot, err := client.Fetch(context.Background())
-			if err == nil || !strings.Contains(err.Error(), tt.wantError) {
-				t.Fatalf("snapshot/error = %#v/%v, want %q", snapshot, err, tt.wantError)
-			}
-			if snapshot != nil || dialer.connectionCount() != 1 || dialer.attemptCount() != 1 {
-				t.Fatalf("snapshot/connections/attempts = %#v/%d/%d, want nil/1/1", snapshot, dialer.connectionCount(), dialer.attemptCount())
-			}
-			if writes := len(dialer.connection(0).writes); writes != 13 {
-				t.Fatalf("writes = %d, want exactly 13 through the output block", writes)
-			}
-			if dialer.connection(0).closeCount != 1 {
-				t.Fatalf("connection closes = %d, want 1", dialer.connection(0).closeCount)
-			}
-		})
+func TestClientBlockFailureStopsWithoutPartialSnapshotOrRetry(t *testing.T) {
+	for _, id := range []readID{statusBlockRead, powerBlockRead} {
+		spec, _ := approvedReadSpec(id)
+		index := validationReadIndex(t, id, false)
+		for _, tt := range []struct {
+			name   string
+			mutate func([]byte) []byte
+			want   string
+		}{
+			{"exception", func([]byte) []byte { return makeExceptionResponse(t, id, 2) }, "modbus exception 0x02"},
+			{"EOF", func([]byte) []byte { return nil }, "read V5 response header"},
+			{"sequence", func(frame []byte) []byte { frame[5] ^= 1; refreshOuterChecksum(frame); return frame }, "sequence"},
+			{"CRC", func(frame []byte) []byte { frame[len(frame)-3] ^= 1; refreshOuterChecksum(frame); return frame }, "Modbus response CRC"},
+			{"short block", func([]byte) []byte { return makeReadResponseForFuzz(id, make([]uint16, spec.quantity-1)) }, "response length"},
+		} {
+			t.Run(spec.name+"/"+tt.name, func(t *testing.T) {
+				responses := baselineMetadataTestResponses(t)
+				responses[index] = tt.mutate(responses[index])
+				dialer := &scriptedDialer{responses: responses}
+				client, err := newClient(testModbusConfig(), dialer.DialContext)
+				if err != nil {
+					t.Fatal(err)
+				}
+				snapshot, err := client.Fetch(t.Context())
+				if snapshot != nil || err == nil || !strings.Contains(err.Error(), tt.want) {
+					t.Fatalf("snapshot/error = %#v/%v, want nil/%q", snapshot, err, tt.want)
+				}
+				conn := dialer.connection(0)
+				if dialer.attemptCount() != 1 || dialer.responseCount() != index+1 || len(conn.writes) != index+1 || conn.closeCount != 1 {
+					t.Fatalf("attempts/responses/writes/closes = %d/%d/%d/%d, want 1/%d/%d/1", dialer.attemptCount(), dialer.responseCount(), len(conn.writes), conn.closeCount, index+1, index+1)
+				}
+			})
+		}
 	}
 }
 
-func TestClientFetchReturnsNoPartialSnapshotAndDoesNotRetry(t *testing.T) {
-	dialer := &scriptedDialer{responses: [][]byte{
-		makeReadResponse(t, deviceTypeRead, []uint16{0x0006}),
-		makeReadResponse(t, capabilityRead, []uint16{0xD4C0, 0x0001, 0x0203}),
-		makeReadResponse(t, generatorPortModeRead, []uint16{0}),
-		makeReadResponse(t, generatorEnergyRead, make([]uint16, 4)),
-		makeReadResponse(t, generatorElectricalRead, make([]uint16, 11)),
-		makeReadResponse(t, loadVoltageRead, liveLoadVoltageWords()),
-		makeReadResponse(t, upsPowerHighRead, []uint16{0, 0, 0, 0}),
-		makeReadResponse(t, directLoadPowerLowRead, liveDirectLoadPowerLowWords()),
-		makeReadResponse(t, loadFrequencyRead, liveLoadFrequencyWords()),
-		{}, // Grid response closes immediately.
-	}}
+func TestClientFetchIgnoresUnusedStatusRegisters(t *testing.T) {
+	status := testStatusWords()
+	for i := range status {
+		r := 500 + i
+		switch {
+		case r == 500, r >= 514 && r <= 529, r >= 536 && r <= 541, r >= 551 && r <= 558,
+			r >= 586 && r <= 588, r >= 590 && r <= 591, r >= 598:
+			continue
+		}
+		status[i] = 0xffff
+	}
+	second := baselineMetadataTestResponses(t)
+	second[4] = makeReadResponse(t, statusBlockRead, status)
+	dialer := &scriptedDialer{responses: append(baselineMetadataTestResponses(t), second[2:]...)}
 	client, err := newClient(testModbusConfig(), dialer.DialContext)
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := client.Fetch(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "grid phase voltages") {
-		t.Fatalf("snapshot/error = %#v/%v", snapshot, err)
-	}
-	if snapshot != nil || dialer.connectionCount() != 1 {
-		t.Fatalf("snapshot/connections = %#v/%d, want nil/1", snapshot, dialer.connectionCount())
-	}
-	if got := dialer.attemptCount(); got != 1 {
-		t.Fatalf("dial attempts = %d, want exactly 1 (no reconnect)", got)
-	}
-	if got := len(dialer.connection(0).writes); got != 10 {
-		t.Fatalf("writes = %d, want exactly 10 before failure", got)
-	}
-}
-
-func TestClientFetchDirectLoadPowerLowFailureReturnsNoPartialSnapshotAndDoesNotRetry(t *testing.T) {
-	dialer := &scriptedDialer{responses: [][]byte{
-		makeReadResponse(t, deviceTypeRead, []uint16{0x0006}),
-		makeReadResponse(t, capabilityRead, []uint16{0xD4C0, 0x0001, 0x0203}),
-		makeReadResponse(t, generatorPortModeRead, []uint16{0}),
-		makeReadResponse(t, generatorEnergyRead, make([]uint16, 4)),
-		makeReadResponse(t, generatorElectricalRead, make([]uint16, 11)),
-		makeReadResponse(t, loadVoltageRead, liveLoadVoltageWords()),
-		makeReadResponse(t, upsPowerHighRead, []uint16{0, 0, 0, 0}),
-		makeExceptionResponse(t, directLoadPowerLowRead, 0x02),
-	}}
-	client, err := newClient(testModbusConfig(), dialer.DialContext)
+	before, err := client.Fetch(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	snapshot, err := client.Fetch(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "direct-load power low words") || !strings.Contains(err.Error(), "modbus exception 0x02") {
-		t.Fatalf("snapshot/error = %#v/%v, want direct-load low-word exception", snapshot, err)
-	}
-	if snapshot != nil || dialer.connectionCount() != 1 || dialer.attemptCount() != 1 {
-		t.Fatalf("snapshot/connections/attempts = %#v/%d/%d, want nil/1/1", snapshot, dialer.connectionCount(), dialer.attemptCount())
-	}
-	if writes := len(dialer.connection(0).writes); writes != 8 {
-		t.Fatalf("writes = %d, want exactly 8", writes)
-	}
-}
-
-func TestClientFetchWarningFaultFailureReturnsNoPartialSnapshotAndDoesNotRetry(t *testing.T) {
-	dialer := &scriptedDialer{responses: [][]byte{
-		makeReadResponse(t, deviceTypeRead, []uint16{0x0006}),
-		makeReadResponse(t, capabilityRead, []uint16{0xD4C0, 0x0001, 0x0203}),
-		makeReadResponse(t, generatorPortModeRead, []uint16{0}),
-		makeReadResponse(t, generatorEnergyRead, make([]uint16, 4)),
-		makeReadResponse(t, generatorElectricalRead, make([]uint16, 11)),
-		makeReadResponse(t, loadVoltageRead, liveLoadVoltageWords()),
-		makeReadResponse(t, upsPowerHighRead, []uint16{0, 0, 0, 0}),
-		makeReadResponse(t, directLoadPowerLowRead, liveDirectLoadPowerLowWords()),
-		makeReadResponse(t, loadFrequencyRead, liveLoadFrequencyWords()),
-		makeReadResponse(t, gridVoltageRead, []uint16{2504, 2411, 2368}),
-		makeReadResponse(t, gridPowerLowRead, importGridPowerLowWords()),
-		makeReadResponse(t, gridPowerHighRead, []uint16{0, 0, 0, 0}),
-		makeReadResponse(t, outputBlockRead, outputBlockWords(liveOutputScalarWords(), liveOutputPowerHighWords())),
-		makeReadResponse(t, pvInputRead, livePVInputWords()),
-		makeReadResponse(t, inverterTemperatureRead, liveInverterTemperatureWords()),
-		makeReadResponse(t, batteryTemperatureRead, []uint16{1280}),
-		makeReadResponse(t, batteryVoltageSOCRead, []uint16{6017, 100}),
-		makeReadResponse(t, batteryFlowRead, []uint16{9, 16}),
-		makeReadResponse(t, bmsMirrorsRead, capturedBMSMirrorWords()),
-		makeReadResponse(t, energyRead, liveEnergyWords()),
-		makeReadResponse(t, relayStatusRead, []uint16{1, 7}),
-		{}, // The warning/fault response closes immediately.
-	}}
-	client, err := newClient(testModbusConfig(), dialer.DialContext)
+	after, err := client.Fetch(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	snapshot, err := client.Fetch(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "warning/fault raw words") {
-		t.Fatalf("snapshot/error = %#v/%v, want warning/fault read error", snapshot, err)
-	}
-	if snapshot != nil || dialer.connectionCount() != 1 || dialer.attemptCount() != 1 {
-		t.Fatalf("snapshot/connections/attempts = %#v/%d/%d, want nil/1/1", snapshot, dialer.connectionCount(), dialer.attemptCount())
-	}
-	if writes := len(dialer.connection(0).writes); writes != 22 {
-		t.Fatalf("writes = %d, want exactly 22", writes)
-	}
-}
-
-func TestClientFetchRelayStatusFailureReturnsNoPartialSnapshotAndDoesNotRetry(t *testing.T) {
-	tests := []struct {
-		name      string
-		response  func(*testing.T) []byte
-		wantError string
-	}{
-		{
-			name: "FC03 exception",
-			response: func(t *testing.T) []byte {
-				return makeExceptionResponse(t, relayStatusRead, 0x02)
-			},
-			wantError: "read power and AC relay status",
-		},
-		{
-			name: "undocumented power-switch code",
-			response: func(t *testing.T) []byte {
-				return makeReadResponse(t, relayStatusRead, []uint16{2, 7})
-			},
-			wantError: "power status register 551",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			responses := responsesThroughEnergy(t)
-			responses = append(responses, tt.response(t))
-			dialer := &scriptedDialer{responses: responses}
-			client, err := newClient(testModbusConfig(), dialer.DialContext)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			snapshot, err := client.Fetch(context.Background())
-			if err == nil || !strings.Contains(err.Error(), tt.wantError) {
-				t.Fatalf("snapshot/error = %#v/%v, want %q", snapshot, err, tt.wantError)
-			}
-			if snapshot != nil || dialer.connectionCount() != 1 || dialer.attemptCount() != 1 {
-				t.Fatalf("snapshot/connections/attempts = %#v/%d/%d, want nil/1/1", snapshot, dialer.connectionCount(), dialer.attemptCount())
-			}
-			if writes := len(dialer.connection(0).writes); writes != 21 {
-				t.Fatalf("writes = %d, want exactly 21 through the relay-status read", writes)
-			}
-			if closes := dialer.connection(0).closeCount; closes != 1 {
-				t.Fatalf("connection closes = %d, want 1", closes)
-			}
-		})
-	}
-}
-
-func TestClientFetchRunStateFailureReturnsNoPartialSnapshotAndDoesNotRetry(t *testing.T) {
-	dialer := &scriptedDialer{responses: [][]byte{
-		makeReadResponse(t, deviceTypeRead, []uint16{0x0006}),
-		makeReadResponse(t, capabilityRead, []uint16{0xD4C0, 0x0001, 0x0203}),
-		makeReadResponse(t, generatorPortModeRead, []uint16{0}),
-		makeReadResponse(t, generatorEnergyRead, make([]uint16, 4)),
-		makeReadResponse(t, generatorElectricalRead, make([]uint16, 11)),
-		makeReadResponse(t, loadVoltageRead, liveLoadVoltageWords()),
-		makeReadResponse(t, upsPowerHighRead, []uint16{0, 0, 0, 0}),
-		makeReadResponse(t, directLoadPowerLowRead, liveDirectLoadPowerLowWords()),
-		makeReadResponse(t, loadFrequencyRead, liveLoadFrequencyWords()),
-		makeReadResponse(t, gridVoltageRead, []uint16{2504, 2411, 2368}),
-		makeReadResponse(t, gridPowerLowRead, importGridPowerLowWords()),
-		makeReadResponse(t, gridPowerHighRead, []uint16{0, 0, 0, 0}),
-		makeReadResponse(t, outputBlockRead, outputBlockWords(liveOutputScalarWords(), liveOutputPowerHighWords())),
-		makeReadResponse(t, pvInputRead, livePVInputWords()),
-		makeReadResponse(t, inverterTemperatureRead, liveInverterTemperatureWords()),
-		makeReadResponse(t, batteryTemperatureRead, []uint16{1280}),
-		makeReadResponse(t, batteryVoltageSOCRead, []uint16{6017, 100}),
-		makeReadResponse(t, batteryFlowRead, []uint16{9, 16}),
-		makeReadResponse(t, bmsMirrorsRead, capturedBMSMirrorWords()),
-		makeReadResponse(t, energyRead, liveEnergyWords()),
-		makeReadResponse(t, relayStatusRead, []uint16{1, 7}),
-		makeReadResponse(t, warningFaultRead, make([]uint16, 6)),
-		makeReadResponse(t, runStateRead, []uint16{6, 0xFFFF, 0x8000, 3, 2, 1}),
-	}}
-	client, err := newClient(testModbusConfig(), dialer.DialContext)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	snapshot, err := client.Fetch(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "run-state block") || !strings.Contains(err.Error(), "documented maximum 5") {
-		t.Fatalf("snapshot/error = %#v/%v, want run-state decode error", snapshot, err)
-	}
-	if snapshot != nil || dialer.connectionCount() != 1 || dialer.attemptCount() != 1 {
-		t.Fatalf("snapshot/connections/attempts = %#v/%d/%d, want nil/1/1", snapshot, dialer.connectionCount(), dialer.attemptCount())
-	}
-	if writes := len(dialer.connection(0).writes); writes != 23 {
-		t.Fatalf("writes = %d, want exactly 23", writes)
-	}
-}
-
-func TestClientFetchGridFrequencyCurrentFailureReturnsNoPartialSnapshotAndDoesNotRetry(t *testing.T) {
-	dialer := &scriptedDialer{responses: [][]byte{
-		makeReadResponse(t, deviceTypeRead, []uint16{0x0006}),
-		makeReadResponse(t, capabilityRead, []uint16{0xD4C0, 0x0001, 0x0203}),
-		makeReadResponse(t, generatorPortModeRead, []uint16{0}),
-		makeReadResponse(t, generatorEnergyRead, make([]uint16, 4)),
-		makeReadResponse(t, generatorElectricalRead, make([]uint16, 11)),
-		makeReadResponse(t, loadVoltageRead, liveLoadVoltageWords()),
-		makeReadResponse(t, upsPowerHighRead, []uint16{0, 0, 0, 0}),
-		makeReadResponse(t, directLoadPowerLowRead, liveDirectLoadPowerLowWords()),
-		makeReadResponse(t, loadFrequencyRead, liveLoadFrequencyWords()),
-		makeReadResponse(t, gridVoltageRead, []uint16{2504, 2411, 2368}),
-		makeReadResponse(t, gridPowerLowRead, importGridPowerLowWords()),
-		makeReadResponse(t, gridPowerHighRead, []uint16{0, 0, 0, 0}),
-		makeReadResponse(t, outputBlockRead, outputBlockWords(liveOutputScalarWords(), liveOutputPowerHighWords())),
-		makeReadResponse(t, pvInputRead, livePVInputWords()),
-		makeReadResponse(t, inverterTemperatureRead, liveInverterTemperatureWords()),
-		makeReadResponse(t, batteryTemperatureRead, []uint16{1280}),
-		makeReadResponse(t, batteryVoltageSOCRead, []uint16{6017, 100}),
-		makeReadResponse(t, batteryFlowRead, []uint16{9, 16}),
-		makeReadResponse(t, bmsMirrorsRead, capturedBMSMirrorWords()),
-		makeReadResponse(t, energyRead, liveEnergyWords()),
-		makeReadResponse(t, relayStatusRead, []uint16{1, 7}),
-		makeReadResponse(t, warningFaultRead, make([]uint16, 6)),
-		makeReadResponse(t, runStateRead, []uint16{2, 0, 0, 0, 0, 0}),
-		makeExceptionResponse(t, gridFrequencyCurrentRead, 0x02),
-	}}
-	client, err := newClient(testModbusConfig(), dialer.DialContext)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	snapshot, err := client.Fetch(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "grid frequency and currents") || !strings.Contains(err.Error(), "modbus exception 0x02") {
-		t.Fatalf("snapshot/error = %#v/%v, want final grid block exception", snapshot, err)
-	}
-	if snapshot != nil || dialer.connectionCount() != 1 || dialer.attemptCount() != 1 {
-		t.Fatalf("snapshot/connections/attempts = %#v/%d/%d, want nil/1/1", snapshot, dialer.connectionCount(), dialer.attemptCount())
-	}
-	if writes := len(dialer.connection(0).writes); writes != 24 {
-		t.Fatalf("writes = %d, want exactly 24", writes)
+	if !reflect.DeepEqual(before.Metrics, after.Metrics) {
+		t.Fatal("unused words in the status block changed published metrics")
 	}
 }
 
 func TestClientFetchRangeFailureStopsWithoutPartialOrExtraDial(t *testing.T) {
 	tests := []struct {
 		name       string
-		responses  func(*testing.T) [][]byte
+		register   int
+		value      uint16
 		wantError  string
 		wantWrites int
 	}{
-		{
-			name: "load voltage",
-			responses: func(t *testing.T) [][]byte {
-				invalid := liveLoadVoltageWords()
-				invalid[5] = 5001
-				return [][]byte{
-					makeReadResponse(t, deviceTypeRead, []uint16{0x0006}),
-					makeReadResponse(t, capabilityRead, []uint16{0xD4C0, 0x0001, 0x0203}),
-					makeReadResponse(t, generatorPortModeRead, []uint16{0}),
-					makeReadResponse(t, generatorEnergyRead, make([]uint16, 4)),
-					makeReadResponse(t, generatorElectricalRead, make([]uint16, 11)),
-					makeReadResponse(t, loadVoltageRead, invalid),
-					makeReadResponse(t, upsPowerHighRead, []uint16{0, 0, 0, 0}),
-				}
-			},
-			wantError:  "load voltage",
-			wantWrites: 6,
-		},
-		{
-			name: "load frequency",
-			responses: func(t *testing.T) [][]byte {
-				invalid := liveLoadFrequencyWords()
-				invalid[0] = 10001
-				return [][]byte{
-					makeReadResponse(t, deviceTypeRead, []uint16{0x0006}),
-					makeReadResponse(t, capabilityRead, []uint16{0xD4C0, 0x0001, 0x0203}),
-					makeReadResponse(t, generatorPortModeRead, []uint16{0}),
-					makeReadResponse(t, generatorEnergyRead, make([]uint16, 4)),
-					makeReadResponse(t, generatorElectricalRead, make([]uint16, 11)),
-					makeReadResponse(t, loadVoltageRead, liveLoadVoltageWords()),
-					makeReadResponse(t, upsPowerHighRead, []uint16{0, 0, 0, 0}),
-					makeReadResponse(t, directLoadPowerLowRead, liveDirectLoadPowerLowWords()),
-					makeReadResponse(t, loadFrequencyRead, invalid),
-				}
-			},
-			wantError:  "load frequency",
-			wantWrites: 9,
-		},
-		{
-			name: "direct-load total high word",
-			responses: func(t *testing.T) [][]byte {
-				invalid := liveLoadFrequencyWords()
-				invalid[4] = 0xFFFF
-				return [][]byte{
-					makeReadResponse(t, deviceTypeRead, []uint16{0x0006}),
-					makeReadResponse(t, capabilityRead, []uint16{0xD4C0, 0x0001, 0x0203}),
-					makeReadResponse(t, generatorPortModeRead, []uint16{0}),
-					makeReadResponse(t, generatorEnergyRead, make([]uint16, 4)),
-					makeReadResponse(t, generatorElectricalRead, make([]uint16, 11)),
-					makeReadResponse(t, loadVoltageRead, liveLoadVoltageWords()),
-					makeReadResponse(t, upsPowerHighRead, []uint16{0, 0, 0, 0}),
-					makeReadResponse(t, directLoadPowerLowRead, liveDirectLoadPowerLowWords()),
-					makeReadResponse(t, loadFrequencyRead, invalid),
-				}
-			},
-			wantError:  "only verified non-negative",
-			wantWrites: 9,
-		},
-		{
-			name: "torn direct-load phase pair",
-			responses: func(t *testing.T) [][]byte {
-				lows := liveDirectLoadPowerLowWords()
-				lows[0] = 0
-				highs := liveLoadFrequencyWords()
-				highs[1] = 0xFFFF
-				return [][]byte{
-					makeReadResponse(t, deviceTypeRead, []uint16{0x0006}),
-					makeReadResponse(t, capabilityRead, []uint16{0xD4C0, 0x0001, 0x0203}),
-					makeReadResponse(t, generatorPortModeRead, []uint16{0}),
-					makeReadResponse(t, generatorEnergyRead, make([]uint16, 4)),
-					makeReadResponse(t, generatorElectricalRead, make([]uint16, 11)),
-					makeReadResponse(t, loadVoltageRead, liveLoadVoltageWords()),
-					makeReadResponse(t, upsPowerHighRead, []uint16{0, 0, 0, 0}),
-					makeReadResponse(t, directLoadPowerLowRead, lows),
-					makeReadResponse(t, loadFrequencyRead, highs),
-				}
-			},
-			wantError:  "direct-load phase A registers 650/656 decode to -65536W",
-			wantWrites: 9,
-		},
-		{
-			name: "grid power phase sum",
-			responses: func(t *testing.T) [][]byte {
-				return [][]byte{
-					makeReadResponse(t, deviceTypeRead, []uint16{0x0006}),
-					makeReadResponse(t, capabilityRead, []uint16{0xD4C0, 0x0001, 0x0203}),
-					makeReadResponse(t, generatorPortModeRead, []uint16{0}),
-					makeReadResponse(t, generatorEnergyRead, make([]uint16, 4)),
-					makeReadResponse(t, generatorElectricalRead, make([]uint16, 11)),
-					makeReadResponse(t, loadVoltageRead, liveLoadVoltageWords()),
-					makeReadResponse(t, upsPowerHighRead, []uint16{0, 0, 0, 0}),
-					makeReadResponse(t, directLoadPowerLowRead, liveDirectLoadPowerLowWords()),
-					makeReadResponse(t, loadFrequencyRead, liveLoadFrequencyWords()),
-					makeReadResponse(t, gridVoltageRead, []uint16{2504, 2411, 2368}),
-					makeReadResponse(t, gridPowerLowRead, []uint16{100, 100, 100, 301}),
-					makeReadResponse(t, gridPowerHighRead, []uint16{0, 0, 0, 0}),
-				}
-			},
-			wantError:  "phase sum",
-			wantWrites: 12,
-		},
-		{
-			name: "observed torn grid power pair",
-			responses: func(t *testing.T) [][]byte {
-				return [][]byte{
-					makeReadResponse(t, deviceTypeRead, []uint16{0x0006}),
-					makeReadResponse(t, capabilityRead, []uint16{0xD4C0, 0x0001, 0x0203}),
-					makeReadResponse(t, generatorPortModeRead, []uint16{0}),
-					makeReadResponse(t, generatorEnergyRead, make([]uint16, 4)),
-					makeReadResponse(t, generatorElectricalRead, make([]uint16, 11)),
-					makeReadResponse(t, loadVoltageRead, liveLoadVoltageWords()),
-					makeReadResponse(t, upsPowerHighRead, []uint16{0, 0, 0, 0}),
-					makeReadResponse(t, directLoadPowerLowRead, liveDirectLoadPowerLowWords()),
-					makeReadResponse(t, loadFrequencyRead, liveLoadFrequencyWords()),
-					makeReadResponse(t, gridVoltageRead, []uint16{2504, 2411, 2368}),
-					makeReadResponse(t, gridPowerLowRead, make([]uint16, 4)),
-					makeReadResponse(t, gridPowerHighRead, []uint16{0xFFFF, 0, 0, 0xFFFF}),
-				}
-			},
-			wantError:  "grid power L1 -65536W",
-			wantWrites: 12,
-		},
-		{
-			name: "output voltage",
-			responses: func(t *testing.T) [][]byte {
-				invalidOutput := liveOutputScalarWords()
-				invalidOutput[0] = 5001
-				return [][]byte{
-					makeReadResponse(t, deviceTypeRead, []uint16{0x0006}),
-					makeReadResponse(t, capabilityRead, []uint16{0xD4C0, 0x0001, 0x0203}),
-					makeReadResponse(t, generatorPortModeRead, []uint16{0}),
-					makeReadResponse(t, generatorEnergyRead, make([]uint16, 4)),
-					makeReadResponse(t, generatorElectricalRead, make([]uint16, 11)),
-					makeReadResponse(t, loadVoltageRead, liveLoadVoltageWords()),
-					makeReadResponse(t, upsPowerHighRead, []uint16{0, 0, 0, 0}),
-					makeReadResponse(t, directLoadPowerLowRead, liveDirectLoadPowerLowWords()),
-					makeReadResponse(t, loadFrequencyRead, liveLoadFrequencyWords()),
-					makeReadResponse(t, gridVoltageRead, []uint16{2504, 2411, 2368}),
-					makeReadResponse(t, gridPowerLowRead, importGridPowerLowWords()),
-					makeReadResponse(t, gridPowerHighRead, []uint16{0, 0, 0, 0}),
-					makeReadResponse(t, outputBlockRead, outputBlockWords(invalidOutput, liveOutputPowerHighWords())),
-				}
-			},
-			wantError:  "output voltage",
-			wantWrites: 13,
-		},
-		{
-			name: "PV extra channel",
-			responses: func(t *testing.T) [][]byte {
-				invalid := livePVInputWords()
-				invalid[2] = 1
-				return [][]byte{
-					makeReadResponse(t, deviceTypeRead, []uint16{0x0006}),
-					makeReadResponse(t, capabilityRead, []uint16{0xD4C0, 0x0001, 0x0203}),
-					makeReadResponse(t, generatorPortModeRead, []uint16{0}),
-					makeReadResponse(t, generatorEnergyRead, make([]uint16, 4)),
-					makeReadResponse(t, generatorElectricalRead, make([]uint16, 11)),
-					makeReadResponse(t, loadVoltageRead, liveLoadVoltageWords()),
-					makeReadResponse(t, upsPowerHighRead, []uint16{0, 0, 0, 0}),
-					makeReadResponse(t, directLoadPowerLowRead, liveDirectLoadPowerLowWords()),
-					makeReadResponse(t, loadFrequencyRead, liveLoadFrequencyWords()),
-					makeReadResponse(t, gridVoltageRead, []uint16{2504, 2411, 2368}),
-					makeReadResponse(t, gridPowerLowRead, importGridPowerLowWords()),
-					makeReadResponse(t, gridPowerHighRead, []uint16{0, 0, 0, 0}),
-					makeReadResponse(t, outputBlockRead, outputBlockWords(liveOutputScalarWords(), liveOutputPowerHighWords())),
-					makeReadResponse(t, pvInputRead, invalid),
-				}
-			},
-			wantError:  "non-zero PV3/PV4",
-			wantWrites: 14,
-		},
-		{
-			name: "DC temperature",
-			responses: func(t *testing.T) [][]byte {
-				return [][]byte{
-					makeReadResponse(t, deviceTypeRead, []uint16{0x0006}),
-					makeReadResponse(t, capabilityRead, []uint16{0xD4C0, 0x0001, 0x0203}),
-					makeReadResponse(t, generatorPortModeRead, []uint16{0}),
-					makeReadResponse(t, generatorEnergyRead, make([]uint16, 4)),
-					makeReadResponse(t, generatorElectricalRead, make([]uint16, 11)),
-					makeReadResponse(t, loadVoltageRead, liveLoadVoltageWords()),
-					makeReadResponse(t, upsPowerHighRead, []uint16{0, 0, 0, 0}),
-					makeReadResponse(t, directLoadPowerLowRead, liveDirectLoadPowerLowWords()),
-					makeReadResponse(t, loadFrequencyRead, liveLoadFrequencyWords()),
-					makeReadResponse(t, gridVoltageRead, []uint16{2504, 2411, 2368}),
-					makeReadResponse(t, gridPowerLowRead, importGridPowerLowWords()),
-					makeReadResponse(t, gridPowerHighRead, []uint16{0, 0, 0, 0}),
-					makeReadResponse(t, outputBlockRead, outputBlockWords(liveOutputScalarWords(), liveOutputPowerHighWords())),
-					makeReadResponse(t, pvInputRead, livePVInputWords()),
-					makeReadResponse(t, inverterTemperatureRead, []uint16{2001, 1440}),
-				}
-			},
-			wantError:  "DC temperature",
-			wantWrites: 15,
-		},
-		{
-			name: "temperature",
-			responses: func(t *testing.T) [][]byte {
-				return [][]byte{
-					makeReadResponse(t, deviceTypeRead, []uint16{0x0006}),
-					makeReadResponse(t, capabilityRead, []uint16{0xD4C0, 0x0001, 0x0203}),
-					makeReadResponse(t, generatorPortModeRead, []uint16{0}),
-					makeReadResponse(t, generatorEnergyRead, make([]uint16, 4)),
-					makeReadResponse(t, generatorElectricalRead, make([]uint16, 11)),
-					makeReadResponse(t, loadVoltageRead, liveLoadVoltageWords()),
-					makeReadResponse(t, upsPowerHighRead, []uint16{0, 0, 0, 0}),
-					makeReadResponse(t, directLoadPowerLowRead, liveDirectLoadPowerLowWords()),
-					makeReadResponse(t, loadFrequencyRead, liveLoadFrequencyWords()),
-					makeReadResponse(t, gridVoltageRead, []uint16{2504, 2411, 2368}),
-					makeReadResponse(t, gridPowerLowRead, importGridPowerLowWords()),
-					makeReadResponse(t, gridPowerHighRead, []uint16{0, 0, 0, 0}),
-					makeReadResponse(t, outputBlockRead, outputBlockWords(liveOutputScalarWords(), liveOutputPowerHighWords())),
-					makeReadResponse(t, pvInputRead, livePVInputWords()),
-					makeReadResponse(t, inverterTemperatureRead, liveInverterTemperatureWords()),
-					makeReadResponse(t, batteryTemperatureRead, []uint16{2001}),
-				}
-			},
-			wantError:  "battery temperature",
-			wantWrites: 16,
-		},
-		{
-			name: "SOC",
-			responses: func(t *testing.T) [][]byte {
-				return [][]byte{
-					makeReadResponse(t, deviceTypeRead, []uint16{0x0006}),
-					makeReadResponse(t, capabilityRead, []uint16{0xD4C0, 0x0001, 0x0203}),
-					makeReadResponse(t, generatorPortModeRead, []uint16{0}),
-					makeReadResponse(t, generatorEnergyRead, make([]uint16, 4)),
-					makeReadResponse(t, generatorElectricalRead, make([]uint16, 11)),
-					makeReadResponse(t, loadVoltageRead, liveLoadVoltageWords()),
-					makeReadResponse(t, upsPowerHighRead, []uint16{0, 0, 0, 0}),
-					makeReadResponse(t, directLoadPowerLowRead, liveDirectLoadPowerLowWords()),
-					makeReadResponse(t, loadFrequencyRead, liveLoadFrequencyWords()),
-					makeReadResponse(t, gridVoltageRead, []uint16{2504, 2411, 2368}),
-					makeReadResponse(t, gridPowerLowRead, importGridPowerLowWords()),
-					makeReadResponse(t, gridPowerHighRead, []uint16{0, 0, 0, 0}),
-					makeReadResponse(t, outputBlockRead, outputBlockWords(liveOutputScalarWords(), liveOutputPowerHighWords())),
-					makeReadResponse(t, pvInputRead, livePVInputWords()),
-					makeReadResponse(t, inverterTemperatureRead, liveInverterTemperatureWords()),
-					makeReadResponse(t, batteryTemperatureRead, []uint16{1280}),
-					makeReadResponse(t, batteryVoltageSOCRead, []uint16{6017, 101}),
-				}
-			},
-			wantError:  "SOC",
-			wantWrites: 17,
-		},
+		{"load voltage", 645, 5001, "load voltage", 6},
+		{"load frequency", 655, 10001, "load frequency", 6},
+		{"direct-load total high word", 659, 0xFFFF, "only verified non-negative", 6},
+		{"UPS nonzero high", 696, 1, "zero-high-word unsigned domain", 6},
+		{"UPS negative high", 699, 0xFFFF, "zero-high-word unsigned domain", 6},
+		{"unsupported positive output high", 692, 1, "high word register 692", 6},
+		{"unsupported negative output high", 693, 0xFFFE, "high word register 693", 6},
+		{"output voltage", 627, 5001, "output voltage", 6},
+		{"grid frequency", 609, 10001, "grid frequency", 6},
+		{"PV extra channel", 674, 1, "non-zero PV3/PV4", 6},
+		{"run state", 500, 6, "documented maximum 5", 5},
+		{"power switch", 551, 2, "power status register 551", 5},
+		{"grid voltage", 600, 10001, "grid voltage", 5},
+		{"battery voltage", 587, 10001, "battery voltage", 5},
+		{"DC temperature", 540, 2001, "DC temperature", 5},
+		{"temperature", 586, 2001, "battery temperature", 5},
+		{"SOC", 588, 101, "SOC", 5},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dialer := &scriptedDialer{responses: tt.responses(t)}
+			responses := baselineMetadataTestResponses(t)
+			changeTestRegister(t, responses, tt.register, tt.value)
+			dialer := &scriptedDialer{responses: responses}
 			client, err := newClient(testModbusConfig(), dialer.DialContext)
 			if err != nil {
 				t.Fatal(err)
@@ -1478,37 +928,16 @@ func liveOutputScalarWords() []uint16 {
 	}
 }
 
-func responsesThroughOutputBlock(t *testing.T, outputWords []uint16) [][]byte {
-	t.Helper()
-	return [][]byte{
-		makeReadResponse(t, deviceTypeRead, []uint16{0x0006}),
-		makeReadResponse(t, capabilityRead, []uint16{0xD4C0, 0x0001, 0x0203}),
-		makeReadResponse(t, generatorPortModeRead, []uint16{0}),
-		makeReadResponse(t, generatorEnergyRead, make([]uint16, 4)),
-		makeReadResponse(t, generatorElectricalRead, make([]uint16, 11)),
-		makeReadResponse(t, loadVoltageRead, liveLoadVoltageWords()),
-		makeReadResponse(t, upsPowerHighRead, []uint16{0, 0, 0, 0}),
-		makeReadResponse(t, directLoadPowerLowRead, liveDirectLoadPowerLowWords()),
-		makeReadResponse(t, loadFrequencyRead, liveLoadFrequencyWords()),
-		makeReadResponse(t, gridVoltageRead, []uint16{2504, 2411, 2368}),
-		makeReadResponse(t, gridPowerLowRead, importGridPowerLowWords()),
-		makeReadResponse(t, gridPowerHighRead, []uint16{0, 0, 0, 0}),
-		makeReadResponse(t, outputBlockRead, outputBlockWords(outputWords, liveOutputPowerHighWords())),
-	}
-}
-
-func responsesThroughEnergy(t *testing.T) [][]byte {
-	t.Helper()
-	responses := responsesThroughOutputBlock(t, liveOutputScalarWords())
-	return append(responses,
-		makeReadResponse(t, pvInputRead, livePVInputWords()),
-		makeReadResponse(t, inverterTemperatureRead, liveInverterTemperatureWords()),
-		makeReadResponse(t, batteryTemperatureRead, []uint16{1280}),
-		makeReadResponse(t, batteryVoltageSOCRead, []uint16{6017, 100}),
-		makeReadResponse(t, batteryFlowRead, []uint16{9, 16}),
-		makeReadResponse(t, bmsMirrorsRead, capturedBMSMirrorWords()),
-		makeReadResponse(t, energyRead, liveEnergyWords()),
-	)
+func testStatusWords() []uint16 {
+	words := make([]uint16, 101)
+	words[0] = 2
+	copy(words[514-500:], liveEnergyWords())
+	copy(words[540-500:], liveInverterTemperatureWords())
+	copy(words[551-500:], []uint16{1, 7})
+	copy(words[586-500:], []uint16{1280, 6017, 100})
+	copy(words[590-500:], []uint16{9, 16})
+	copy(words[598-500:], []uint16{2504, 2411, 2368})
+	return words
 }
 
 func nightOutputScalarWords() []uint16 {
@@ -1603,9 +1032,35 @@ func (dialer *scriptedDialer) connection(index int) *memoryConn {
 	return dialer.conns[index]
 }
 
-func outputBlockWords(low, high []uint16) []uint16 {
-	words := make([]uint16, 69)
-	copy(words[:12], low)
-	copy(words[64:], high)
+// Synthetic replies combine independent decoder fixtures at their absolute
+// register addresses. The grid, external CT and internal grid are distinct.
+func testPowerWords() []uint16 {
+	words := make([]uint16, 105)
+	copy(words, []uint16{98, 86, 148, 332}) // R604-607.
+	copy(words[609-604:], []uint16{5000, 123, 234, 345, 57, 62, 100, 101, 98, 172, 371})
+	copy(words[622-604:], importGridPowerLowWords())
+	copy(words[627-604:], liveOutputScalarWords())
+	copy(words[640-604:], liveLoadVoltageWords())
+	copy(words[650-604:], liveDirectLoadPowerLowWords())
+	copy(words[655-604:], liveLoadFrequencyWords())
+	copy(words[672-604:], livePVInputWords())
+	copy(words[691-604:], liveOutputPowerHighWords())
+	return words
+}
+
+func nightPowerWords() []uint16 {
+	words := make([]uint16, 105)
+	copy(words, []uint16{0xFFF6, 20, 0xFFE2, 0xFFEB}) // R604-607.
+	copy(words[609-604:], syntheticSignedExternalCTWords())
+	copy(words[622-604:], exportGridPowerLowWords())
+	copy(words[627-604:], nightOutputScalarWords())
+	copy(words[640-604:], nightLoadVoltageWords())
+	copy(words[650-604:], nightDirectLoadPowerLowWords())
+	copy(words[655-604:], nightLoadFrequencyWords())
+	copy(words[672-604:], nightPVInputWords())
+	copy(words[687-604:], []uint16{0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF})
+	copy(words[691-604:], nightOutputPowerHighWords())
+	copy(words[700-604:], []uint16{0xFFFF, 0, 0xFFFF, 0xFFFF})
+	copy(words[705-604:], []uint16{0xFFFF, 0, 0xFFFF, 0xFFFF})
 	return words
 }

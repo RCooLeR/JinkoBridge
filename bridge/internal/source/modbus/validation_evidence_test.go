@@ -39,11 +39,11 @@ func TestValidationEvidenceOptInDoesNotChangeMetricsMetadataOrRequests(t *testin
 						t.Fatalf("Fetch(): %v / %v", snapshot, err)
 					}
 					conn := dialer.connection(fetch)
-					wantReads := 25
+					wantReads := 4
 					if fetch == 0 {
-						wantReads = 27
+						wantReads = 6
 						if metadata {
-							wantReads = 31
+							wantReads = 10
 						}
 					}
 					wantCount := 85
@@ -84,9 +84,9 @@ func TestValidationEvidenceOptInDoesNotChangeMetricsMetadataOrRequests(t *testin
 						t.Fatal("successive snapshots share the same evidence instance")
 					}
 				}
-				wantResponses := 52
+				wantResponses := 10
 				if metadata {
-					wantResponses = 56
+					wantResponses = 14
 				}
 				if dialer.attemptCount() != 2 || dialer.responseCount() != wantResponses {
 					t.Fatal("validation evidence added a connection or response")
@@ -202,9 +202,10 @@ func validationEvidenceResponses(t *testing.T, metadata bool) [][]byte {
 	words := capturedBMSMirrorWords()
 	words[1], words[2], words[6], words[8] = 0xffff, 0x8000, 0xfffe, 0x8001
 	responses[validationReadIndex(t, bmsMirrorsRead, metadata)] = makeReadResponse(t, bmsMirrorsRead, words)
-	responses[validationReadIndex(t, relayStatusRead, metadata)] = makeReadResponse(t, relayStatusRead, []uint16{0xfff1, 0xa5a5})
-	responses[validationReadIndex(t, warningFaultRead, metadata)] = makeReadResponse(t, warningFaultRead, []uint16{0, 1, 0x7fff, 0x8000, 0xfffe, 0xffff})
-	responses[validationReadIndex(t, runStateRead, metadata)] = makeReadResponse(t, runStateRead, []uint16{5, 1, 2, 3, 4, 5})
+	status := testStatusWords()
+	copy(status, []uint16{5, 1, 2, 3, 4, 5})
+	copy(status[551-500:], []uint16{0xfff1, 0xa5a5, 0, 1, 0x7fff, 0x8000, 0xfffe, 0xffff})
+	responses[validationReadIndex(t, statusBlockRead, metadata)] = makeReadResponse(t, statusBlockRead, status)
 	return responses
 }
 
@@ -232,8 +233,11 @@ func assertValidationEvidence(t *testing.T, snapshot *model.Snapshot, before, af
 	if evidence.StartedAt.Before(before) || evidence.FinishedAt.After(after) || !evidence.FinishedAt.Equal(snapshot.CollectedAt) {
 		t.Fatal("whole-fetch window does not match this snapshot")
 	}
+	if evidence.RelayWindow != evidence.AlertWindow || evidence.RelayWindow != evidence.RunStateWindow {
+		t.Fatal("all three status fields must share the same FC03 read window")
+	}
 	previous := evidence.StartedAt
-	for _, window := range []model.ModbusReadWindow{evidence.BMSWindow, evidence.RelayWindow, evidence.AlertWindow, evidence.RunStateWindow} {
+	for _, window := range []model.ModbusReadWindow{evidence.BMSWindow, evidence.RelayWindow} {
 		if window.StartedAt.Before(previous) || window.FinishedAt.Before(window.StartedAt) || window.FinishedAt.After(evidence.FinishedAt) {
 			t.Fatalf("unordered/read window outside Fetch bounds: %#v", evidence)
 		}

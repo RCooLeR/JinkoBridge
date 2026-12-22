@@ -1,15 +1,17 @@
 # syntax=docker/dockerfile:1
 
 # --- Stage 1: Build the Go binary ---
-FROM golang:1.27.5-alpine3.24@sha256:b06f2e2c1335c73a9a528db388690cf5190e2d93d1352bfe962ddd2cfc21b968 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.24@sha256:b06f2e2c1335c73a9a528db388690cf5190e2d93d1352bfe962ddd2cfc21b968 AS builder
 
 ENV GOTOOLCHAIN=local
 
 ARG TARGETOS
 ARG TARGETARCH
-ARG VERSION=dev
-ARG COMMIT=unknown
-ARG DATE=unknown
+# Only explicitly stamped builds may use version arguments from the caller.
+ARG BUILD_METADATA=source
+ARG VERSION
+ARG COMMIT
+ARG DATE
 
 # Install git and CA certs (if needed for Go modules)
 RUN apk add --no-cache git ca-certificates
@@ -20,10 +22,31 @@ COPY --link go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod \
     go mod download
 
-COPY --link . .
+COPY --link Dockerfile main.go ./
+COPY --link internal ./internal
 
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
+    set -eu -o pipefail; \
+    case "$BUILD_METADATA" in \
+      source) \
+        fingerprint="$( \
+          { printf '%s\n' Dockerfile go.mod go.sum main.go; find internal -type f -name '*.go' ! -name '*_test.go'; } \
+          | LC_ALL=C sort \
+          | while IFS= read -r file; do \
+              printf '%s\n' "$file"; \
+              sed 's/\r$//' "$file" | sha256sum | cut -c1-64; \
+            done \
+          | sha256sum | cut -c1-16)"; \
+        VERSION="local+sha.$fingerprint"; \
+        COMMIT=unknown; \
+        DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; \
+        ;; \
+      provided) \
+        : "${VERSION:?missing VERSION}" "${COMMIT:?missing COMMIT}" "${DATE:?missing DATE}"; \
+        ;; \
+      *) echo "Invalid BUILD_METADATA" >&2; exit 1 ;; \
+    esac; \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
     -ldflags="-s -w -X github.com/RCooLeR/jinko-exporter/bridge/internal/buildinfo.Version=${VERSION} -X github.com/RCooLeR/jinko-exporter/bridge/internal/buildinfo.Commit=${COMMIT} -X github.com/RCooLeR/jinko-exporter/bridge/internal/buildinfo.Date=${DATE}" \
     -o /out/jinko-exporter .

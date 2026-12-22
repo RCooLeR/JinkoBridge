@@ -2,43 +2,10 @@ package modbus
 
 import (
 	"context"
-	"encoding/binary"
 	"fmt"
 	"strings"
 	"testing"
 )
-
-func TestExternalCTReadIsExactlyOneReadOnlyHighWordBlock(t *testing.T) {
-	spec, ok := approvedReadSpec(externalCTPowerHighRead)
-	if !ok || spec.start != 705 || spec.quantity != 4 || spec.sequence != 0x1A {
-		t.Fatalf("external-CT approved spec = %#v/%v, want 705+4/0x1A", spec, ok)
-	}
-	base, err := buildReadRequest(testLoggerSerial, modbusUnitID, externalCTPowerHighRead)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tt := range []struct {
-		name   string
-		mutate func([]byte)
-	}{
-		{name: "FC06", mutate: func(frame []byte) { frame[v5RequestRTUOffset+1] = 6 }},
-		{name: "FC10", mutate: func(frame []byte) { frame[v5RequestRTUOffset+1] = 0x10 }},
-		{name: "neighbor address", mutate: func(frame []byte) { binary.BigEndian.PutUint16(frame[v5RequestRTUOffset+2:v5RequestRTUOffset+4], 704) }},
-		{name: "broader range", mutate: func(frame []byte) { binary.BigEndian.PutUint16(frame[v5RequestRTUOffset+4:v5RequestRTUOffset+6], 5) }},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			frame := append([]byte(nil), base...)
-			tt.mutate(frame)
-			rtu := frame[v5RequestRTUOffset : len(frame)-2]
-			crc := modbusCRC(rtu[:len(rtu)-2])
-			binary.LittleEndian.PutUint16(rtu[len(rtu)-2:], crc)
-			refreshOuterChecksum(frame)
-			if err := validateReadRequest(frame, testLoggerSerial, modbusUnitID, externalCTPowerHighRead); err == nil {
-				t.Fatal("mutated request accepted")
-			}
-		})
-	}
-}
 
 func TestDecodeExternalCTDocumentedSignedDomains(t *testing.T) {
 	tests := []struct {
@@ -120,56 +87,8 @@ func TestDecodeExternalCTRejectsLengthsAndEveryIncoherentPowerPair(t *testing.T)
 	}
 }
 
-func TestClientExternalCTFailureDoesNotPublishPartialSnapshotOrRetry(t *testing.T) {
-	tests := []struct {
-		name     string
-		response func(*testing.T) []byte
-		want     string
-	}{
-		{name: "exception", response: func(t *testing.T) []byte { return makeExceptionResponse(t, externalCTPowerHighRead, 2) }, want: "modbus exception"},
-		{name: "wrong response sequence", response: func(t *testing.T) []byte { return makeReadResponse(t, gridPowerHighRead, []uint16{0, 0, 0, 0}) }, want: "sequence"},
-		{name: "EOF", response: func(*testing.T) []byte { return nil }, want: "read V5 response header"},
-		{name: "noncanonical high word", response: func(t *testing.T) []byte { return makeReadResponse(t, externalCTPowerHighRead, []uint16{0, 1, 0, 0}) }, want: "signed extension"},
-		{name: "torn total sign", response: func(t *testing.T) []byte {
-			return makeReadResponse(t, externalCTPowerHighRead, []uint16{0, 0, 0, 0xFFFF})
-		}, want: "safe signed coherence range"},
-		{name: "bad CRC", response: func(t *testing.T) []byte {
-			frame := makeReadResponse(t, externalCTPowerHighRead, []uint16{0, 0, 0, 0})
-			frame[len(frame)-3] ^= 1
-			refreshOuterChecksum(frame)
-			return frame
-		}, want: "Modbus response CRC"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			responses := responsesThroughExternalCTLow(t)
-			responses = append(responses, tt.response(t), makeReadResponse(t, externalCTPowerHighRead, []uint16{0, 0, 0, 0}))
-			dialer := &scriptedDialer{responses: responses}
-			client, err := newClient(testModbusConfig(), dialer.DialContext)
-			if err != nil {
-				t.Fatal(err)
-			}
-			snapshot, err := client.Fetch(context.Background())
-			if snapshot != nil || err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Fatalf("snapshot/error = %#v/%v, want nil/%q", snapshot, err, tt.want)
-			}
-			if dialer.attemptCount() != 1 || dialer.connectionCount() != 1 || dialer.responseCount() != 25 {
-				t.Fatalf("attempts/connections/responses = %d/%d/%d, want 1/1/25", dialer.attemptCount(), dialer.connectionCount(), dialer.responseCount())
-			}
-			conn := dialer.connection(0)
-			if len(conn.writes) != 25 || conn.closeCount != 1 {
-				t.Fatalf("writes/closes = %d/%d, want 25/1", len(conn.writes), conn.closeCount)
-			}
-		})
-	}
-}
-
 func TestClientExternalCTMetricDefinitionsStayDistinctFromInternalGrid(t *testing.T) {
-	responses := append(responsesThroughExternalCTLow(t),
-		makeReadResponse(t, externalCTPowerHighRead, []uint16{0, 0, 0, 0}),
-		makeReadResponse(t, internalGridPowerLowRead, []uint16{98, 86, 148, 332}),
-		makeReadResponse(t, internalGridPowerHighRead, []uint16{0, 0, 0, 0}),
-	)
+	responses := baselineMetadataTestResponses(t)
 	dialer := &scriptedDialer{responses: responses}
 	client, err := newClient(testModbusConfig(), dialer.DialContext)
 	if err != nil {
@@ -211,15 +130,4 @@ func TestClientExternalCTMetricDefinitionsStayDistinctFromInternalGrid(t *testin
 	if len(want) != 0 {
 		t.Fatalf("missing metric definitions: %#v", want)
 	}
-}
-
-func responsesThroughExternalCTLow(t *testing.T) [][]byte {
-	t.Helper()
-	return append(responsesThroughEnergy(t),
-		makeReadResponse(t, relayStatusRead, []uint16{1, 7}),
-		makeReadResponse(t, warningFaultRead, make([]uint16, 6)),
-		makeReadResponse(t, runStateRead, []uint16{2, 0, 0, 0, 0, 0}),
-		// Independent synthetic 609-612 fields followed by retained CT words.
-		makeReadResponse(t, gridFrequencyCurrentRead, []uint16{5000, 123, 234, 345, 57, 62, 100, 101, 98, 172, 371}),
-	)
 }

@@ -20,16 +20,17 @@ existing canonical schema has the same raw contract, and production does not
 decode undocumented bits. That exception applies only to Stage 21 below; its
 offline promotion did not claim a target read. Stage 25 later records repeated
 complete target-fetch acceptance while preserving the narrower outstanding
-raw-word and relay-state correlation task.
+raw-word and relay-state correlation task. Stage 39 captures both raw words.
+Independent relay-state correlation remains open.
 
 The generator zero-domain stage below is deliberately narrower than a normal
 numeric promotion: its exact local words were all zero, consistent with older
 cloud zeros, but there was no fresh simultaneous cloud bracket. Production
 therefore accepts and emits only zero. Any nonzero word omits the entire
-eleven-metric generator group while preserving the other 86 independently
+eleven-metric generator group while preserving up to 86 other independently
 validated measurements. No scale, sign, word pairing, or nonzero alias semantics
-are inferred. Transport errors and invalid core measurements still reject the
-complete snapshot; the fixed read plan is unchanged.
+are inferred. Transport failures and unsupported encodings reject the entire
+fetch. Stage 38 defines the exceptions for incoherent signed power readings.
 
 There is no raw-register option and no sequential scan of undocumented,
 reserved, configuration, or control addresses.
@@ -49,35 +50,40 @@ required before any of them can be promoted.
 
 ## Validation Status
 
+Stages 38 and 39 combine validated measurements in R604–708 and R500–600
+into two FC03 responses. Generator mode and BMS mirrors keep separate reads.
+The rows below identify the individual fields. Previous stages describe the
+requests used to acquire their original evidence.
+
 | Registers | Status | Purpose |
 | --- | --- | --- |
 | `0x0000 x 1` | Live verified, production canary | Device type must be `0x0006`. |
-| `0x0256 x 3` | Live verified, production | Grid L1/L2/L3 voltage. |
-| `0x0283 x 1` (`643`) | Historical verified scalar; retired in Stage 28 | The redundant scalar request is no longer allowlisted. `UPS_P` keeps its identity and unsigned range, now using 643 from `640 x 7` paired with 699. |
-| `0x01F4 x 6` (`500-505`) | Live verified; register 500 production, registers 501-505 excluded | Run state is promoted source-locally; the energy/time meanings remain rejected after failing cloud correlation. |
-| `0x024B x 2` (`587-588`) | Live verified, production | Battery-1 voltage and SOC; the validated SOC is exposed as both canonical `B_left_cap1` and `BMS_SOC`. |
-| `0x024A x 1` (`586`) | Live verified, production | Battery-1 temperature; one decoded value supplies canonical `B_T1` and `BMST`. |
-| `0x02A0 x 8` (`672-679`) | Live/protocol verified, production | Emits PV1/PV2 `DP1`, `DP2`, `DV1`, `DC1`, `DV2`, `DC2`, and aggregate `S_P_T` for the gated 2-MPPT target; PV3/PV4 power words must remain zero. |
-| `0x0202 x 16` (`514-529`) | Live verified, production | Battery/grid/load/PV energy counters. |
-| `0x021C x 2` (`540-541`) | Bracket live/cloud verified, production | DC and AC temperatures; both rows are documented read-only. |
-| `0x0227 x 2` (`551-552`) | Two-map/schema verified; repeated complete target fetches prove transport/decoder acceptance; exact raw/cloud bracket pending | Register 551 low-nibble power switch code and register 552 full raw AC relay mask. |
-| `0x0229 x 6` (`553-558`) | Live zero verified, production raw-only | Warning words 1-2 and fault words 1-4; exact U16 words only, no per-bit interpretation. |
+| `598-600` within `500 x 101` | Live verified, production | Grid L1/L2/L3 voltage. |
+| `0x0283 x 1` (`643`) | Historical verified scalar; retired in Stage 28 | The redundant scalar request is no longer allowlisted. `UPS_P` keeps its identity and unsigned range, using R643 paired with R699 in the shared reply. |
+| `500-505` within `500 x 101` | Live verified; register 500 production, registers 501-505 excluded | Run state is promoted source-locally; the energy/time meanings remain rejected after failing cloud correlation. |
+| `587-588` within `500 x 101` | Live verified, production | Battery-1 voltage and SOC; R588 supplies `B_left_cap1`. Stage 31 sources `BMS_SOC` from R214. |
+| `586` within `500 x 101` | Live verified, production | Battery-1 temperature supplies `B_T1`. Stage 31 sources `BMST` from R217. |
+| `672-679` within `604 x 105` | Live/protocol verified, production | Emits PV1/PV2 `DP1`, `DP2`, `DV1`, `DC1`, `DV2`, `DC2`, and aggregate `S_P_T` for the gated 2-MPPT target; PV3/PV4 power words must remain zero. |
+| `514-529` within `500 x 101` | Live verified, production | Battery/grid/load/PV energy counters. |
+| `540-541` within `500 x 101` | Bracket live/cloud verified, production | DC and AC temperatures; both rows are documented read-only. |
+| `551-552` within `500 x 101` | Stage 39 captured both words. Independent relay-state comparison remains open. | Register 551 low-nibble power switch code and register 552 full raw AC relay mask. |
+| `553-558` within `500 x 101` | Live zero verified, production raw-only | Warning words 1-2 and fault words 1-4; exact U16 words only, no per-bit interpretation. |
 | `0x0014 x 3` (`20-22`) | 12 kW target live verified; JKS-6/8/10/12/15/20H-EI line specification-gated | Rated power must be one of 6/8/10/12/15/20 kW with exactly 2 MPPT, 3 phases, and raw22 `0x0203`; the unvalidated 25 kW two-MPPT sibling and the separate 29.9/30 kW BM3 three-MPPT variants are rejected. |
 | `0x0085 x 1` (`133`) | Live zero verified, production zero-domain gate | Mutable generator-port mode/configuration word; must be exactly zero to publish generator metrics and is re-read on every fetch. |
-| `0x0218 x 4` (`536-539`) | Live zero verified, production zero-domain only | Emits generator daily runtime, daily energy, and total energy only as raw-backed zeros; any nonzero word omits the generator group only. |
-| `0x0295 x 11` (`661-671`) | Live zero verified, production zero-domain only | Emits generator phase voltage/power and total-power canonical keys only as raw-backed zeros; any nonzero word omits the generator group only. |
-| `0x024E x 2` (`590-591`) | Live verified, production | Battery power and Battery-1 current. |
-| `0x0261 x 11` (`609-619`) | Frequency/internal currents live verified; external CT bounded promotion, Stage 26 | `PG_F1`, `G_C_L1..3`, separate external currents 613-615, and CT active-power low words 616-619 paired with 705-708. |
-| `0x02C1 x 4` (`705-708`) | Positive raw capture verified; signed map-backed production, Stage 26 | External CT power high words; canonical sign extension and conservative `-32767..32767 W` per-value coherence envelope, independent total. Exact export/current correlation remains MB-006. |
-| `0x025C x 4` (`604-607`) and `0x02BC x 4` (`700-703`) | Positive target/cloud correlation; bounded signed map-backed production, Stage 27 | Internal active power `GS_A/B/C/T`, signed low-first W, canonical sign extension, `-32767..32767 W` per-value coherence envelope and independent total. Exact negative-flow capture remains MB-007. |
-| `0x026E x 4` (`622-625`) | Live verified, conservative signed production with `687-690` | Selected grid phase/total power low words; paired values must remain inside the `-32767..32767 W` torn-read coherence envelope. |
-| `0x02AF x 4` (`687-690`) | Live verified, conservative signed production with `622-625` | Selected grid phase/total power high words; signed import/export is confirmed and only canonical sign extension is accepted. |
-| `0x0273 x 12` (`627-638`) | Scalars live verified; active power conservative signed production with `691-694` | Output voltage/current/frequency and gated active-power low words are promoted; apparent candidate 637 remains ignored. |
-| `0x02B3 x 5` (`691-695`) | Positive pairing live correlated; `R691=0xFFFF` later observed; conservative signed production | Active highs 691-694 must be `0x0000` or `0xFFFF` and pair with 633-636 inside the signed coherence envelope; apparent candidate 695 remains ignored. |
-| `0x0280 x 7` (`640-646`) | Load-voltage scalars verified; UPS phase/total power promoted in Stage 28 | 644-646 emit load voltage; 640-643 pair with 696-699 as unsigned UPS power, only with zero high words. |
-| `0x02B8 x 4` (`696-699`) | Complete zero-high target capture and nearby cloud correlation, Stage 28 | UPS high words immediately follow `640 x 7`. All must be zero; each phase and independent total accepts `0..65535 W`. Nonzero highs remain MB-003. |
-| `0x028A x 4` (`650-653`) | Positive live/cloud correlation; `R656=0xFFFF` later observed; conservative signed phases with `656-658` | Low phase words emit canonical signed `LPP_A/B/C` inside the `±32767 W` coherence domain; dedicated total low word emits independent non-negative `E_Puse_t1`. |
-| `0x028F x 5` (`655-659`) | Load frequency and direct-load high-word pairing production | Register 655 emits frequency; phase highs 656-658 must be canonical `0000/FFFF`, while total high 659 must remain zero. |
+| `536-539` within `500 x 101` | Live zero verified, production zero-domain only | Emits generator daily runtime, daily energy, and total energy only as raw-backed zeros; any nonzero word omits the generator group only. |
+| `661-671` within `604 x 105` | Live zero verified, production zero-domain only | Emits generator phase voltage/power and total-power canonical keys only as raw-backed zeros; any nonzero word omits the generator group only. |
+| `590-591` within `500 x 101` | Live verified, production | Battery power and Battery-1 current. |
+| `609-619` within `604 x 105` | Frequency/internal currents live verified; external CT bounded promotion, Stage 26 | `PG_F1`, `G_C_L1..3`, separate external currents 613-615, and CT active-power low words 616-619 paired with 705-708. |
+| `705-708` within `604 x 105` | Positive raw capture verified; signed map-backed production, Stage 26 | External CT power high words; canonical sign extension and conservative `-32767..32767 W` per-value coherence envelope, independent total. Exact export/current correlation remains MB-006. |
+| `604-607` and `700-703` within `604 x 105` | Positive target/cloud correlation; bounded signed map-backed production, Stage 27 | Internal active power `GS_A/B/C/T`, signed low-first W, canonical sign extension, `-32767..32767 W` per-value coherence envelope and independent total. Stage 38 captured negative values. Independent comparison remains MB-007. |
+| `622-625` within `604 x 105` | Live verified, conservative signed production with `687-690` | Selected grid phase/total power low words; paired values must remain inside the `-32767..32767 W` torn-read coherence envelope. |
+| `687-690` within `604 x 105` | Live verified, conservative signed production with `622-625` | Selected grid phase/total power high words; signed import/export is confirmed and only canonical sign extension is accepted. |
+| `627-638` within `604 x 105` | Scalars live verified; active power conservative signed production with `691-694` | Output voltage/current/frequency and gated active-power low words are promoted; apparent candidate 637 remains ignored. |
+| `691-695` within `604 x 105` | Positive pairing live correlated; `R691=0xFFFF` later observed; conservative signed production | Active highs 691-694 must be `0x0000` or `0xFFFF` and pair with 633-636 inside the signed coherence envelope; apparent candidate 695 remains ignored. |
+| `640-646` within `604 x 105` | Load-voltage scalars verified; UPS phase/total power promoted in Stage 28 | 644-646 emit load voltage; 640-643 pair with 696-699 as unsigned UPS power, only with zero high words. |
+| `696-699` within `604 x 105` | Complete zero-high target capture and nearby cloud correlation, Stage 28 | UPS high words share the same response as R640–643. All must be zero and each phase and independent total accepts `0..65535 W`. Nonzero highs remain MB-003. |
+| `650-653` within `604 x 105` | Positive live/cloud correlation; `R656=0xFFFF` later observed; conservative signed phases with `656-658` | Low phase words emit canonical signed `LPP_A/B/C` inside the `±32767 W` coherence domain; dedicated total low word emits independent non-negative `E_Puse_t1`. |
+| `655-659` within `604 x 105` | Load frequency and direct-load high-word pairing production | Register 655 emits frequency; phase highs 656-658 must be canonical `0000/FFFF`, while total high 659 must remain zero. |
 
 ## Stage 1: Registers 500-505
 
@@ -1859,3 +1865,96 @@ Offline coverage includes an independent full-size wire oracle, the captured
 negative payload, sign transitions across polls, ignored intervening words,
 fragmented responses with heartbeats, retired request/reply rejection, exact
 read budgets, malformed packets and preservation of validated battery data.
+
+## Stage 38: Single-response power acquisition
+
+A rejected poll on 2026-12-20 at 10:03:40 UTC decoded direct-load phase B
+(R651/R657) as `-65536 W` from a low word of `0000` and a high word of `FFFF`.
+A sign change between requests can produce this pair. The log alone cannot
+establish the device's internal update order. Stages 15–17 and 24 document
+the direct-load fields and supported signed phase values. Stage 37 already
+combined output power but left several other low and high words in separate
+requests.
+
+With local pollers stopped, the operator authorized one unit-1 FC03 read
+of `604 x 105` (R604–708, `0x025C–0x02C4`, sequence `0x25`). The request
+ran from `2026-12-20T10:53:20.814821Z` to `10:53:23.352972Z` on a single
+TCP4 connection with an eight-second absolute deadline. There was one send,
+no retry, no reconnect and no write to the inverter. The logger returned
+a 242-byte V5 frame carrying all 105 words. The frame markers, length, outer
+checksum, logger identity, echoed sequence, unit, function, 210-byte data
+count and RTU CRC passed validation. No heartbeat arrived during the read.
+
+| Measurement | Low words | High words | Phases (W) | Measured total (W) |
+| --- | --- | --- | ---: | ---: |
+| Internal grid | 604–607 | 700–703 | −1762 / −1768 / −1759 | −5289 |
+| External CT | 616–619 | 705–708 | −1737 / −1740 / −1746 | −5223 |
+| Selected grid | 622–625 | 687–690 | −1737 / −1740 / −1746 | −5223 |
+| Inverter output | 633–636 | 691–694 | 1738 / 1731 / 2047 | 5516 |
+| UPS | 640–643 | 696–699 | 0 / 0 / 288 | 227 |
+| Direct load | 650–653 | 656–659 | 0 / 0 / 301 | 293 |
+
+The three grid groups returned canonical `FFFF` high words. All output,
+UPS and direct-load high words were zero. The selected grid and inverter
+output phase sums match their respective totals. The UPS and direct-load
+totals differ from their phase sums, confirming the need to preserve both
+independently. The sample also gives 49.95 Hz at R609, R638 and R655,
+external CT currents of 7.04 / 7.29 / 7.52 A and PV powers of 2990 / 2900 W.
+All generator electrical words R661–671 were zero. This read did not include
+R133 or R536–539 and cannot by itself satisfy the full generator gate.
+
+The capture validates transport and word pairing on the current target.
+Earlier firmware compatibility is covered offline. There was no simultaneous
+cloud or display comparison, so independent CT current and negative-power
+correlation remain open. Equal selected-grid and CT values in this sample
+do not establish interchangeable sources.
+
+Stage 38 replaced 13 previous reads with one fixed block. Retired sequences
+are `0x07`, `0x0B`, `0x0C`, `0x0D`, `0x10`, `0x12`, `0x13`, `0x18`, `0x1A`,
+`0x1B`, `0x1C`, `0x1E` and `0x24`. The maximum accepted V5 frame is 242 bytes.
+At this stage the first fetch used 19 requests (15 without metadata) and later
+fetches used 13. Stage 39 further reduces these counts. The [request plan](./configuration.md#modbus-options) retains the same approved fields,
+units and accepted value ranges. No unverified intervening word is decoded.
+
+One reply removes the inter-request sign-change window. The device may
+still update registers during sampling. Each signed group requires canonical
+high words before the bridge tests its signed values. A value outside
+±32767 W or a failed required phase sum (selected grid and inverter output
+only) omits that group for the current poll. A direct-load phase mismatch
+leaves the independent total available. CT currents and both SOC readings
+remain independent. A future coherent sample restores the group. Unsupported
+encodings, malformed frames and failures elsewhere in the required plan
+still reject the entire fetch. The client never retries with split reads.
+
+## Stage 39: Single-response status and battery acquisition
+
+With local pollers stopped, one authorized unit-1 FC03 read covered
+`500 x 101` (R500–600, `0x01F4–0x0258`, sequence `0x26`). The read ran
+from `2026-12-20T11:02:50.107971Z` to `11:02:50.442138Z` over one TCP4
+connection with an eight-second deadline. There was one send, no retry,
+no reconnect and no write to the inverter. The 234-byte V5 reply passed
+marker, length, checksum, logger identity, sequence, unit, function,
+202-byte data count and RTU CRC checks. No heartbeat arrived.
+
+| Registers | Observed values |
+| --- | --- |
+| 500, 551, 552 | Run state 2, power switch `0x0001`, raw AC relay mask `0x0007` |
+| 553–558 | All six warning and fault words zero |
+| 540–541 | DC 25.0 °C, AC 23.4 °C |
+| 586–588 | Inverter battery temperature 9.0 °C, voltage 615.8 V, SOC 100% |
+| 590–591 | Battery power −30 W, current −0.05 A |
+| 598–600 | Grid voltages 237.2 / 230.3 / 237.4 V |
+
+This capture validates the shared response on the current target. It does
+not independently verify relay bit meanings or change energy scaling.
+The decoder still selects the scale of R514–529 from known firmware
+metadata. R536–539 remain part of the generator zero check. Unapproved
+intervening words are ignored.
+
+The status block replaces ten separate requests. Each poll reads R133,
+R210–218, R500–600 and R604–708 in that order. Two profile checks and
+four optional cached metadata reads bring the first poll to 10 requests
+(six without metadata). The maximum V5 frame remains 242 bytes. Passive
+evidence uses one shared window for R500, R551–552 and R553–558. BMS
+mirrors retain the earlier R210–218 observation window. These distinct
+reads do not guarantee simultaneous measurements.

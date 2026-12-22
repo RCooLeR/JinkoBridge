@@ -145,18 +145,12 @@ func TestReadSessionAppliesOneDeadlineAndKeepaliveSetting(t *testing.T) {
 func TestFetchReadPlansAreExactAndUseUniqueSequences(t *testing.T) {
 	wantFirst := []readID{
 		deviceTypeRead, capabilityRead,
-		generatorPortModeRead, generatorEnergyRead, generatorElectricalRead,
-		loadVoltageRead, upsPowerHighRead, directLoadPowerLowRead, loadFrequencyRead,
-		gridVoltageRead, gridPowerLowRead, gridPowerHighRead, outputBlockRead,
-		pvInputRead, inverterTemperatureRead, batteryTemperatureRead,
-		batteryVoltageSOCRead, batteryFlowRead, bmsMirrorsRead, energyRead, relayStatusRead, warningFaultRead,
-		runStateRead, gridFrequencyCurrentRead, externalCTPowerHighRead,
-		internalGridPowerLowRead, internalGridPowerHighRead,
+		generatorPortModeRead, bmsMirrorsRead, statusBlockRead, powerBlockRead,
 	}
 	first := fetchReadPlan(true, false)
 	steady := fetchReadPlan(false, false)
-	if len(first) != 27 || len(steady) != 25 {
-		t.Fatalf("plan lengths = %d/%d, want 27/25", len(first), len(steady))
+	if len(first) != 6 || len(steady) != 4 {
+		t.Fatalf("plan lengths = %d/%d, want 6/4", len(first), len(steady))
 	}
 	for index, id := range wantFirst {
 		if first[index] != id {
@@ -182,7 +176,7 @@ func TestFetchReadPlansAreExactAndUseUniqueSequences(t *testing.T) {
 func TestReadSessionWrongSecondResponsePoisonsAndStopsStream(t *testing.T) {
 	responses := [][]byte{
 		makeReadResponse(t, deviceTypeRead, []uint16{expectedDeviceType}),
-		makeReadResponse(t, upsPowerHighRead, []uint16{0, 0, 0, 0}), // Wrong sequence for capabilityRead.
+		makeReadResponse(t, generatorPortModeRead, []uint16{0}), // Wrong sequence for capabilityRead.
 	}
 	responseIndex := 0
 	conn := &memoryConn{responseForWrite: func() []byte {
@@ -207,7 +201,7 @@ func TestReadSessionWrongSecondResponsePoisonsAndStopsStream(t *testing.T) {
 	if _, err := session.readApproved(capabilityRead); err == nil || !strings.Contains(err.Error(), "sequence") {
 		t.Fatalf("second read error = %v", err)
 	}
-	if _, err := session.readApproved(upsPowerHighRead); err == nil || !strings.Contains(err.Error(), "poisoned") {
+	if _, err := session.readApproved(generatorPortModeRead); err == nil || !strings.Contains(err.Error(), "poisoned") {
 		t.Fatalf("third read error = %v", err)
 	}
 	if len(conn.writes) != 2 || conn.closeCount != 1 {

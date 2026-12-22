@@ -15,19 +15,15 @@ const (
 	maximumTemperatureC   = 100.0
 	maximumVoltageV       = 1000.0
 
-	maximumGridPowerCoherenceW         = int64(0x7FFF)
-	maximumExternalCTPowerCoherenceW   = int64(0x7FFF)
-	maximumInternalGridPowerCoherenceW = int64(0x7FFF)
-	maximumDirectLoadPhaseCoherenceW   = int64(0x7FFF)
-	maximumOutputPowerCoherenceW       = int64(0x7FFF)
-	maximumOutputPhaseVoltageV         = 500.0
-	maximumAbsoluteOutputAmps          = 100.0
-	maximumOutputFrequencyHz           = 100.0
-	maximumLoadPhaseVoltageV           = 500.0
-	maximumLoadFrequencyHz             = 100.0
-	maximumGridFrequencyHz             = 100.0
-	maximumAbsoluteGridAmps            = 100.0
-	maximumPVToRatedPowerRatio         = 2.0
+	maximumSignedPowerW        = 0x7FFF
+	maximumOutputPhaseVoltageV = 500.0
+	maximumAbsoluteOutputAmps  = 100.0
+	maximumOutputFrequencyHz   = 100.0
+	maximumLoadPhaseVoltageV   = 500.0
+	maximumLoadFrequencyHz     = 100.0
+	maximumGridFrequencyHz     = 100.0
+	maximumAbsoluteGridAmps    = 100.0
+	maximumPVToRatedPowerRatio = 2.0
 	// The supported family spans several ratings and hardware revisions. Keep
 	// the PV-current guard deliberately above their model-specific input-current
 	// limits, using the same broad 100 A telemetry envelope as the validated AC
@@ -76,7 +72,7 @@ type pvInputs struct {
 
 var errGeneratorDomainUnvalidated = errors.New("generator telemetry is outside the live-verified zero domain")
 
-var errOutputPowerIncoherent = errors.New("output active power samples are incoherent")
+var errPowerIncoherent = errors.New("incoherent power sample")
 
 func decodeGeneratorZeroOnly(mode, energy, electrical []uint16) ([]metricValue, error) {
 	if err := decodeGeneratorPortModeZeroOnly(mode); err != nil {
@@ -244,26 +240,6 @@ func decodeDirectLoadPowers(lowWords, frequencyWords []uint16) (directLoadPowers
 		return directLoadPowers{}, err
 	}
 
-	// The primary maps pair low words 650-653 with high words 656-659 as
-	// low-word-first signed 32-bit values. Production admits the signed domain
-	// for the three phases only. The blocks require separate reads, so the
-	// symmetric 0x7FFF envelope makes a stale phase sign-extension word fail
-	// closed when those reads straddle zero. It is a coherence guard, not an
-	// inverter or pass-through rating.
-	labels := [...]string{"phase A", "phase B", "phase C"}
-	phasesW := [3]float64{}
-	for index := range phasesW {
-		high := frequencyWords[index+1]
-		if high != 0x0000 && high != 0xFFFF {
-			return directLoadPowers{}, fmt.Errorf("direct-load %s high word register %d is 0x%04X; expected signed extension 0x0000 or 0xFFFF", labels[index], 656+index, high)
-		}
-		raw := int32(uint32(lowWords[index]) | uint32(high)<<16)
-		if int64(raw) < -maximumDirectLoadPhaseCoherenceW || int64(raw) > maximumDirectLoadPhaseCoherenceW {
-			return directLoadPowers{}, fmt.Errorf("direct-load %s registers %d/%d decode to %dW; safe signed coherence range is -%d..%dW", labels[index], 650+index, 656+index, raw, maximumDirectLoadPhaseCoherenceW, maximumDirectLoadPhaseCoherenceW)
-		}
-		phasesW[index] = float64(raw)
-	}
-
 	// The dedicated total pair 653/659 remains in the independently verified
 	// zero-high, non-negative subset of its documented signed wire type. No
 	// target evidence establishes a negative total, and preserving the numeric
@@ -273,12 +249,10 @@ func decodeDirectLoadPowers(lowWords, frequencyWords []uint16) (directLoadPowers
 		return directLoadPowers{}, fmt.Errorf("direct-load total high word register 659 is 0x%04X; only verified non-negative zero-high-word values are accepted", high)
 	}
 
-	// The dedicated total is independent. A same-frame live capture disproved
-	// exact phase-sum equality, so it must not be used as a validation gate.
-	return directLoadPowers{
-		phasesW: phasesW,
-		totalW:  float64(lowWords[3]),
-	}, nil
+	// The independent total remains valid if a phase crosses zero. A same-frame
+	// capture disproved exact phase-sum equality for these registers.
+	phases, err := decodeSignedPowers("direct-load", 650, 656, lowWords[:3], frequencyWords[1:4])
+	return directLoadPowers{phasesW: [3]float64(phases[:3]), totalW: float64(lowWords[3])}, err
 }
 
 func decodePVInputs(values []uint16, ratedPowerW float64) (pvInputs, error) {
@@ -363,31 +337,46 @@ func decodeGridPowers(lowWords, highWords []uint16) ([4]float64, error) {
 		return [4]float64{}, err
 	}
 
-	// Registers 622-625 and 687-690 require separate reads. The symmetric
-	// 0x7FFF envelope makes a stale sign-extension word fail closed when those
-	// reads straddle zero; it is a coherence guard, not an equipment rating.
-	labels := [...]string{"L1", "L2", "L3", "total"}
-	result := [4]float64{}
-	rawValues := [4]int32{}
-	for index := range lowWords {
-		low := lowWords[index]
-		high := highWords[index]
-		if high != 0x0000 && high != 0xFFFF {
-			return [4]float64{}, fmt.Errorf("grid power %s high word 0x%04X is not a canonical signed extension; expected 0x0000 or 0xFFFF", labels[index], high)
+	return decodePowersWithPhaseSum("grid", 622, 687, lowWords, highWords)
+}
+
+// The inverter reports three signed phases and, for some groups, a signed total.
+// Validate the entire encoding before tolerating a sign transition. Otherwise
+// one torn pair could conceal an unsupported high word later in the group.
+func decodeSignedPowers(group string, firstLow, firstHigh int, lows, highs []uint16) ([4]float64, error) {
+	if len(lows) != len(highs) || (len(lows) != 3 && len(lows) != 4) {
+		return [4]float64{}, fmt.Errorf("%s power has %d low words and %d high words", group, len(lows), len(highs))
+	}
+	for i, high := range highs {
+		if high != 0 && high != 0xFFFF {
+			return [4]float64{}, fmt.Errorf("%s power high word register %d is 0x%04X; expected signed extension 0x0000 or 0xFFFF", group, firstHigh+i, high)
 		}
-		raw := int32(uint32(low) | uint32(high)<<16)
-		if int64(raw) < -maximumGridPowerCoherenceW || int64(raw) > maximumGridPowerCoherenceW {
-			return [4]float64{}, fmt.Errorf("grid power %s %dW is outside safe signed coherence range -%d..%dW", labels[index], raw, maximumGridPowerCoherenceW, maximumGridPowerCoherenceW)
-		}
-		rawValues[index] = raw
-		result[index] = float64(raw)
 	}
 
-	phaseSum := int64(rawValues[0]) + int64(rawValues[1]) + int64(rawValues[2])
-	if phaseSum != int64(rawValues[3]) {
-		return [4]float64{}, fmt.Errorf("grid power phase sum %dW does not equal total %dW", phaseSum, rawValues[3])
+	// A single response closes the inter-request window but the device may
+	// still update registers while sampling. This bound tests sign coherence.
+	var result [4]float64
+	for i, low := range lows {
+		raw := int32(uint32(low) | uint32(highs[i])<<16)
+		if raw < -maximumSignedPowerW || raw > maximumSignedPowerW {
+			return [4]float64{}, fmt.Errorf("%w: %s power registers %d/%d decode to %dW; safe signed coherence range is -%d..%dW", errPowerIncoherent, group, firstLow+i, firstHigh+i, raw, maximumSignedPowerW, maximumSignedPowerW)
+		}
+		result[i] = float64(raw)
 	}
 	return result, nil
+}
+
+// Only grid and inverter output require the total to equal the three phases.
+func decodePowersWithPhaseSum(group string, firstLow, firstHigh int, lows, highs []uint16) ([4]float64, error) {
+	powers, err := decodeSignedPowers(group, firstLow, firstHigh, lows, highs)
+	if err != nil {
+		return [4]float64{}, err
+	}
+	// These whole watts and their sum are represented exactly.
+	if sum := powers[0] + powers[1] + powers[2]; sum != powers[3] {
+		return [4]float64{}, fmt.Errorf("%w: %s power phase sum %.0fW does not equal total %.0fW", errPowerIncoherent, group, sum, powers[3])
+	}
+	return powers, nil
 }
 
 func decodeOutputScalars(values []uint16) (outputScalars, error) {
@@ -425,40 +414,8 @@ func decodeOutputActivePowers(outputWords, highWords []uint16) ([4]float64, erro
 		return [4]float64{}, err
 	}
 
-	// Registers 633-636 pair low-word-first with 691-694 as signed 32-bit
-	// values. Both slices now come from one response. Retain the symmetric
-	// 0x7FFF envelope to reject inconsistent device-side sign extension; one
-	// FC03 response does not guarantee atomic firmware register updates.
-	// This is an encoding-coherence guard, not an inverter-rating limit.
-	labels := [...]string{"L1", "L2", "L3", "total"}
-	lowWords := outputWords[6:10]
-	result := [4]float64{}
-	rawValues := [4]int32{}
-	// Validate every active high word before classifying a coherence failure:
-	// an earlier torn pair must not hide an unsupported encoding in a later one.
-	for index, high := range highWords[:4] {
-		if high != 0x0000 && high != 0xFFFF {
-			return [4]float64{}, fmt.Errorf("output active power %s high word register %d is 0x%04X; expected signed extension 0x0000 or 0xFFFF", labels[index], 691+index, high)
-		}
-	}
-	for index, low := range lowWords {
-		high := highWords[index]
-		raw := int32(uint32(low) | uint32(high)<<16)
-		if int64(raw) < -maximumOutputPowerCoherenceW || int64(raw) > maximumOutputPowerCoherenceW {
-			return [4]float64{}, fmt.Errorf("%w: output active power %s registers %d/%d decode to %dW; safe signed coherence range is -%d..%dW", errOutputPowerIncoherent, labels[index], 633+index, 691+index, raw, maximumOutputPowerCoherenceW, maximumOutputPowerCoherenceW)
-		}
-		rawValues[index] = raw
-		result[index] = float64(raw)
-	}
-
-	phaseSum := int64(rawValues[0]) + int64(rawValues[1]) + int64(rawValues[2])
-	if phaseSum != int64(rawValues[3]) {
-		return [4]float64{}, fmt.Errorf("%w: output active power signed phase sum %dW does not equal total %dW", errOutputPowerIncoherent, phaseSum, rawValues[3])
-	}
-
-	// R637/R695 are an unverified apparent-power candidate. They are read only
-	// because both fixed blocks are contiguous and are intentionally ignored.
-	return result, nil
+	// R637/R695 are an unverified apparent-power candidate.
+	return decodePowersWithPhaseSum("output active", 633, 691, outputWords[6:10], highWords[:4])
 }
 
 func decodeBatteryTemperature(values []uint16) (float64, error) {
@@ -602,22 +559,10 @@ func decodeExternalCT(gridWords, highWords []uint16) (externalCTReadings, error)
 		// inherit the internal-current decoder's model-specific envelope.
 		result.currentsA[index] = float64(int16(gridWords[index+4])) / 100
 	}
-	for index, high := range highWords {
-		if high != 0x0000 && high != 0xFFFF {
-			return externalCTReadings{}, fmt.Errorf("external-CT power high word register %d is 0x%04X; expected signed extension 0x0000 or 0xFFFF", 705+index, high)
-		}
-		// The maps specify signed low-word-first 32-bit power. These two
-		// blocks are read separately, so a symmetric 0x7FFF coherence guard
-		// rejects a torn sign transition; it is not an inverter/CT rating.
-		raw := int32(uint32(gridWords[index+7]) | uint32(high)<<16)
-		if int64(raw) < -maximumExternalCTPowerCoherenceW || int64(raw) > maximumExternalCTPowerCoherenceW {
-			return externalCTReadings{}, fmt.Errorf("external-CT power registers %d/%d decode to %dW; safe signed coherence range is -%d..%dW", 616+index, 705+index, raw, maximumExternalCTPowerCoherenceW, maximumExternalCTPowerCoherenceW)
-		}
-		result.powersW[index] = float64(raw)
-	}
-	// The total is its own register pair; never require it to equal a sum of
-	// independently sampled phase values or replace it with a derived sum.
-	return result, nil
+	// Keep the independent currents when the power words disagree.
+	powers, err := decodeSignedPowers("external-CT", 616, 705, gridWords[7:], highWords)
+	result.powersW = powers
+	return result, err
 }
 
 func decodeInternalGridPowers(lowWords, highWords []uint16) ([4]float64, error) {
@@ -627,23 +572,8 @@ func decodeInternalGridPowers(lowWords, highWords []uint16) ([4]float64, error) 
 	if err := requireWordCount("internal-grid power high-word registers 700-703", highWords, 4); err != nil {
 		return [4]float64{}, err
 	}
-	result := [4]float64{}
-	for index, high := range highWords {
-		if high != 0x0000 && high != 0xFFFF {
-			return [4]float64{}, fmt.Errorf("internal-grid power high word register %d is 0x%04X; expected signed extension 0x0000 or 0xFFFF", 700+index, high)
-		}
-		// Maps pair 604-607 with 700-703 as signed low-word-first watts.
-		// The symmetric 0x7FFF bound rejects a torn sign transition between
-		// the separate reads; it is a coherence guard, not an equipment rating.
-		raw := int32(uint32(lowWords[index]) | uint32(high)<<16)
-		if int64(raw) < -maximumInternalGridPowerCoherenceW || int64(raw) > maximumInternalGridPowerCoherenceW {
-			return [4]float64{}, fmt.Errorf("internal-grid power registers %d/%d decode to %dW; safe signed coherence range is -%d..%dW", 604+index, 700+index, raw, maximumInternalGridPowerCoherenceW, maximumInternalGridPowerCoherenceW)
-		}
-		result[index] = float64(raw)
-	}
-	// Dedicated internal-grid total is independent: neither require phase-sum
-	// equality nor replace it with selected-grid or external-CT power.
-	return result, nil
+	// The dedicated internal-grid total is independent of the phase sum.
+	return decodeSignedPowers("internal-grid", 604, 700, lowWords, highWords)
 }
 
 func requireWordCount(block string, values []uint16, expected int) error {

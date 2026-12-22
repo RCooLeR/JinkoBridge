@@ -135,7 +135,7 @@ func TestMetadataPlanHonorsOptionAndCache(t *testing.T) {
 	baseline := fetchReadPlan(true, false)
 	steady := fetchReadPlan(false, false)
 	optIn := fetchReadPlan(true, true)
-	if len(baseline) != 27 || len(steady) != 25 || len(optIn) != 31 {
+	if len(baseline) != 6 || len(steady) != 4 || len(optIn) != 10 {
 		t.Fatal("wrong read budgets")
 	}
 	if !reflect.DeepEqual(steady, fetchReadPlan(false, true)) || !reflect.DeepEqual(optIn[:2], baseline[:2]) || !reflect.DeepEqual(optIn[6:], baseline[2:]) {
@@ -158,9 +158,14 @@ func TestMetadataPlanHonorsOptionAndCache(t *testing.T) {
 
 func baselineMetadataTestResponses(t *testing.T) [][]byte {
 	t.Helper()
-	return append(responsesThroughExternalCTHigh(t),
-		makeReadResponse(t, internalGridPowerLowRead, []uint16{98, 86, 148, 332}),
-		makeReadResponse(t, internalGridPowerHighRead, []uint16{0, 0, 0, 0}))
+	return [][]byte{
+		makeReadResponse(t, deviceTypeRead, []uint16{0x0006}),
+		makeReadResponse(t, capabilityRead, []uint16{0xD4C0, 0x0001, 0x0203}),
+		makeReadResponse(t, generatorPortModeRead, []uint16{0}),
+		makeReadResponse(t, bmsMirrorsRead, capturedBMSMirrorWords()),
+		makeReadResponse(t, statusBlockRead, testStatusWords()),
+		makeReadResponse(t, powerBlockRead, testPowerWords()),
+	}
 }
 
 func enabledMetadataTestResponses(t *testing.T) [][]byte {
@@ -226,15 +231,15 @@ func TestClientMetadataSelectsEnergyScaleIsCachedAndSnapshotOwned(t *testing.T) 
 		}
 		snapshot.Meta["unexpected"] = "caller mutation"
 		conn := dialer.connection(fetch)
-		wantReads := 31
+		wantReads := 10
 		if fetch > 0 {
-			wantReads = 25
+			wantReads = 4
 		}
 		if len(conn.writes) != wantReads || conn.closeCount != 1 || conn.deadlineCalls != 1 || conn.deadline.IsZero() {
 			t.Fatalf("Fetch %d: writes=%d closes=%d deadlines=%d", fetch, len(conn.writes), conn.closeCount, conn.deadlineCalls)
 		}
 	}
-	if dialer.attemptCount() != 2 || dialer.responseCount() != 56 {
+	if dialer.attemptCount() != 2 || dialer.responseCount() != 14 {
 		t.Fatal("extra dial/read or missing metadata cache")
 	}
 }
@@ -280,7 +285,7 @@ func TestClientMetadataFailureStopsAndDoesNotPartiallyCache(t *testing.T) {
 				if snapshot, err = client.Fetch(context.Background()); err != nil || snapshot == nil {
 					t.Fatalf("next poll failed: %v", err)
 				}
-				if len(dialer.connection(1).writes) != 31 || !reflect.DeepEqual(client.metadata, expectedRawMetadata()) {
+				if len(dialer.connection(1).writes) != 10 || !reflect.DeepEqual(client.metadata, expectedRawMetadata()) {
 					t.Fatal("next poll used partial cache")
 				}
 			})
@@ -393,11 +398,9 @@ func TestClientFirmwareEnergyScaleAndOmissionAreCached(t *testing.T) {
 			cfg := testModbusConfig()
 			cfg.MetadataEnabled = firmware != "disabled"
 			baseline := baselineMetadataTestResponses(t)
-			for i, id := range fetchReadPlan(true, false) {
-				if id == energyRead {
-					baseline[i] = makeReadResponse(t, energyRead, novemberEnergyWords())
-				}
-			}
+			status := testStatusWords()
+			copy(status[514-500:], novemberEnergyWords())
+			baseline[4] = makeReadResponse(t, statusBlockRead, status)
 			initial := append([][]byte(nil), baseline...)
 			if cfg.MetadataEnabled {
 				initial = append([][]byte(nil), baseline[:2]...)

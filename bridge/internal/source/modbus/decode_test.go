@@ -627,14 +627,14 @@ func TestDecodeGridPowersFailsClosed(t *testing.T) {
 	}{
 		{name: "short low block", low: []uint16{1, 2, 3}, high: []uint16{0, 0, 0, 0}, want: "returned 3 words"},
 		{name: "short high block", low: []uint16{1, 2, 3, 6}, high: []uint16{0, 0, 0}, want: "returned 3 words"},
-		{name: "unsupported high word", low: []uint16{1, 2, 3, 6}, high: []uint16{0, 1, 0, 0}, want: "expected 0x0000 or 0xFFFF"},
+		{name: "unsupported high word", low: []uint16{1, 2, 3, 6}, high: []uint16{0, 1, 0, 0}, want: "expected signed extension 0x0000 or 0xFFFF"},
 		{name: "positive just outside coherence boundary", low: []uint16{0x8000, 0, 0, 0x8000}, high: []uint16{0, 0, 0, 0}, want: "safe signed coherence range"},
 		{name: "negative just outside coherence boundary", low: []uint16{0x8000, 0, 0, 0x8000}, high: []uint16{0xFFFF, 0, 0, 0xFFFF}, want: "safe signed coherence range"},
 		{
 			name: "observed zero low with later negative sign extension",
 			low:  []uint16{0, 0, 0, 0},
 			high: []uint16{0xFFFF, 0, 0, 0xFFFF},
-			want: "grid power L1 -65536W",
+			want: "grid power registers 622/687 decode to -65536W",
 		},
 		{
 			name: "torn positive to negative with matching phase sum",

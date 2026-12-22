@@ -86,6 +86,7 @@ func (c *Client) Fetch(ctx context.Context) (*model.Snapshot, error) {
 	case c.gate <- struct{}{}:
 		defer func() { <-c.gate }()
 	case <-ctx.Done():
+		source.RecordModbusRequests(ctx, 0)
 		return nil, ctx.Err()
 	}
 
@@ -107,9 +108,13 @@ func (c *Client) Fetch(ctx context.Context) (*model.Snapshot, error) {
 		c.cfg.MetadataEnabled,
 	)
 	if err != nil {
+		source.RecordModbusRequests(ctx, 0)
 		return nil, err
 	}
-	defer func() { _ = session.Close() }()
+	defer func() {
+		source.RecordModbusRequests(ctx, session.requestsSent)
+		_ = session.Close()
+	}()
 
 	// Cache both profile gates and any enabled metadata as one acquisition.
 	// A failed or interrupted acquisition leaves no partially validated state.
@@ -146,141 +151,6 @@ func (c *Client) Fetch(ctx context.Context) (*model.Snapshot, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read generator port mode: %w", err)
 	}
-	generatorEnergyWords, err := session.readApproved(generatorEnergyRead)
-	if err != nil {
-		return nil, fmt.Errorf("read generator energy and runtime: %w", err)
-	}
-	generatorElectricalWords, err := session.readApproved(generatorElectricalRead)
-	if err != nil {
-		return nil, fmt.Errorf("read generator voltage and power: %w", err)
-	}
-	// Unsupported generator values must not discard independently validated
-	// inverter measurements. Keep the entire generator group absent rather than
-	// inventing nonzero values or retaining previously published zeros.
-	generatorMetrics, generatorErr := decodeGeneratorZeroOnly(generatorPortModeWords, generatorEnergyWords, generatorElectricalWords)
-	if generatorErr != nil && !errors.Is(generatorErr, errGeneratorDomainUnvalidated) {
-		return nil, fmt.Errorf("decode generator telemetry: %w", generatorErr)
-	}
-
-	loadVoltageWords, err := session.readApproved(loadVoltageRead)
-	if err != nil {
-		return nil, fmt.Errorf("read load phase voltages: %w", err)
-	}
-	loadVoltages, err := decodeLoadVoltages(loadVoltageWords)
-	if err != nil {
-		return nil, fmt.Errorf("decode load phase voltages: %w", err)
-	}
-	upsPowerHighWords, err := session.readApproved(upsPowerHighRead)
-	if err != nil {
-		return nil, fmt.Errorf("read UPS load power high words: %w", err)
-	}
-	upsPowers, err := decodeUPSPowers(loadVoltageWords, upsPowerHighWords)
-	if err != nil {
-		return nil, fmt.Errorf("decode UPS load powers: %w", err)
-	}
-
-	directLoadPowerLowWords, err := session.readApproved(directLoadPowerLowRead)
-	if err != nil {
-		return nil, fmt.Errorf("read direct-load power low words: %w", err)
-	}
-
-	loadFrequencyWords, err := session.readApproved(loadFrequencyRead)
-	if err != nil {
-		return nil, fmt.Errorf("read load frequency block: %w", err)
-	}
-	loadFrequency, err := decodeLoadFrequency(loadFrequencyWords)
-	if err != nil {
-		return nil, fmt.Errorf("decode load frequency: %w", err)
-	}
-	directLoadPowers, err := decodeDirectLoadPowers(directLoadPowerLowWords, loadFrequencyWords)
-	if err != nil {
-		return nil, fmt.Errorf("decode direct-load powers: %w", err)
-	}
-
-	gridWords, err := session.readApproved(gridVoltageRead)
-	if err != nil {
-		return nil, fmt.Errorf("read grid phase voltages: %w", err)
-	}
-	gridVoltages, err := decodeGridVoltages(gridWords)
-	if err != nil {
-		return nil, fmt.Errorf("decode grid phase voltages: %w", err)
-	}
-
-	gridPowerLowWords, err := session.readApproved(gridPowerLowRead)
-	if err != nil {
-		return nil, fmt.Errorf("read grid power low words: %w", err)
-	}
-	gridPowerHighWords, err := session.readApproved(gridPowerHighRead)
-	if err != nil {
-		return nil, fmt.Errorf("read grid power high words: %w", err)
-	}
-	gridPowers, err := decodeGridPowers(gridPowerLowWords, gridPowerHighWords)
-	if err != nil {
-		return nil, fmt.Errorf("decode grid powers: %w", err)
-	}
-
-	outputBlock, err := session.readApproved(outputBlockRead)
-	if err != nil {
-		return nil, fmt.Errorf("read output scalars and powers: %w", err)
-	}
-	// The parser requires all 69 words. Do not combine halves from separate
-	// replies or reuse the intervening words as independently validated metrics.
-	outputWords := outputBlock[:12]          // R627-638.
-	outputPowerHighWords := outputBlock[64:] // R691-695.
-	output, err := decodeOutputScalars(outputWords)
-	if err != nil {
-		return nil, fmt.Errorf("decode output scalars: %w", err)
-	}
-	outputPowers, outputPowerErr := decodeOutputActivePowers(outputWords, outputPowerHighWords)
-	if outputPowerErr != nil && !errors.Is(outputPowerErr, errOutputPowerIncoherent) {
-		return nil, fmt.Errorf("decode output active powers: %w", outputPowerErr)
-	}
-
-	pvWords, err := session.readApproved(pvInputRead)
-	if err != nil {
-		return nil, fmt.Errorf("read PV input block: %w", err)
-	}
-	pv, err := decodePVInputs(pvWords, c.capabilities.ratedPowerW)
-	if err != nil {
-		return nil, fmt.Errorf("decode PV inputs: %w", err)
-	}
-
-	inverterTemperatureWords, err := session.readApproved(inverterTemperatureRead)
-	if err != nil {
-		return nil, fmt.Errorf("read DC/AC temperatures: %w", err)
-	}
-	inverterTemperatures, err := decodeInverterTemperatures(inverterTemperatureWords)
-	if err != nil {
-		return nil, fmt.Errorf("decode DC/AC temperatures: %w", err)
-	}
-
-	temperatureWords, err := session.readApproved(batteryTemperatureRead)
-	if err != nil {
-		return nil, fmt.Errorf("read battery temperature: %w", err)
-	}
-	batteryTemperature, err := decodeBatteryTemperature(temperatureWords)
-	if err != nil {
-		return nil, fmt.Errorf("decode battery temperature: %w", err)
-	}
-
-	voltageSOCWords, err := session.readApproved(batteryVoltageSOCRead)
-	if err != nil {
-		return nil, fmt.Errorf("read battery voltage and SOC: %w", err)
-	}
-	batteryVoltage, batterySOC, err := decodeBatteryVoltageSOC(voltageSOCWords)
-	if err != nil {
-		return nil, fmt.Errorf("decode battery voltage and SOC: %w", err)
-	}
-
-	flowWords, err := session.readApproved(batteryFlowRead)
-	if err != nil {
-		return nil, fmt.Errorf("read battery power and current: %w", err)
-	}
-	batteryPower, batteryCurrent, err := decodeBatteryFlow(flowWords)
-	if err != nil {
-		return nil, fmt.Errorf("decode battery power and current: %w", err)
-	}
-
 	if evidence != nil {
 		evidence.BMSWindow.StartedAt = time.Now().UTC()
 	}
@@ -296,10 +166,55 @@ func (c *Client) Fetch(ctx context.Context) (*model.Snapshot, error) {
 		return nil, fmt.Errorf("decode BMS telemetry mirrors: %w", err)
 	}
 
-	energyWords, err := session.readApproved(energyRead)
-	if err != nil {
-		return nil, fmt.Errorf("read energy counters: %w", err)
+	// R500, R551-552 and R553-558 share one request and one observation
+	// window. Preserve the diagnostic fields without inventing separate times.
+	if evidence != nil {
+		evidence.RelayWindow.StartedAt = time.Now().UTC()
 	}
+	status, err := session.readApproved(statusBlockRead)
+	if evidence != nil {
+		evidence.RelayWindow.FinishedAt = time.Now().UTC()
+		evidence.AlertWindow = evidence.RelayWindow
+		evidence.RunStateWindow = evidence.RelayWindow
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read status block 500-600: %w", err)
+	}
+
+	// Only previously validated fields are decoded. The parser checks
+	// the exact register count before any offsets are used.
+	const statusBase = statusBlockStart
+	gridWords := status[598-statusBase : 601-statusBase]
+	gridVoltages, err := decodeGridVoltages(gridWords)
+	if err != nil {
+		return nil, fmt.Errorf("decode grid phase voltages: %w", err)
+	}
+
+	inverterTemperatureWords := status[540-statusBase : 542-statusBase]
+	inverterTemperatures, err := decodeInverterTemperatures(inverterTemperatureWords)
+	if err != nil {
+		return nil, fmt.Errorf("decode DC/AC temperatures: %w", err)
+	}
+
+	temperatureWords := status[586-statusBase : 587-statusBase]
+	batteryTemperature, err := decodeBatteryTemperature(temperatureWords)
+	if err != nil {
+		return nil, fmt.Errorf("decode battery temperature: %w", err)
+	}
+
+	voltageSOCWords := status[587-statusBase : 589-statusBase]
+	batteryVoltage, batterySOC, err := decodeBatteryVoltageSOC(voltageSOCWords)
+	if err != nil {
+		return nil, fmt.Errorf("decode battery voltage and SOC: %w", err)
+	}
+
+	flowWords := status[590-statusBase : 592-statusBase]
+	batteryPower, batteryCurrent, err := decodeBatteryFlow(flowWords)
+	if err != nil {
+		return nil, fmt.Errorf("decode battery power and current: %w", err)
+	}
+
+	energyWords := status[514-statusBase : 530-statusBase]
 	var energyMetrics []metricValue
 	if c.energyDivisor != 0 {
 		energyMetrics, err = decodeEnergyMetrics(energyWords, c.energyDivisor)
@@ -308,78 +223,93 @@ func (c *Client) Fetch(ctx context.Context) (*model.Snapshot, error) {
 		}
 	}
 
-	if evidence != nil {
-		evidence.RelayWindow.StartedAt = time.Now().UTC()
-	}
-	relayStatusWords, err := session.readApproved(relayStatusRead)
-	if evidence != nil {
-		evidence.RelayWindow.FinishedAt = time.Now().UTC()
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read power and AC relay status: %w", err)
-	}
+	relayStatusWords := status[551-statusBase : 553-statusBase]
 	powerSwitchState, acRelayStatus, err := decodePowerAndACRelayStatus(relayStatusWords)
 	if err != nil {
 		return nil, fmt.Errorf("decode power and AC relay status: %w", err)
 	}
 
-	if evidence != nil {
-		evidence.AlertWindow.StartedAt = time.Now().UTC()
-	}
-	warningFaultWords, err := session.readApproved(warningFaultRead)
-	if evidence != nil {
-		evidence.AlertWindow.FinishedAt = time.Now().UTC()
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read warning/fault raw words: %w", err)
-	}
+	warningFaultWords := status[553-statusBase : 559-statusBase]
 	warningFaultValues, err := decodeWarningFaultWords(warningFaultWords)
 	if err != nil {
 		return nil, fmt.Errorf("decode warning/fault raw words: %w", err)
 	}
 
-	if evidence != nil {
-		evidence.RunStateWindow.StartedAt = time.Now().UTC()
-	}
-	runStateWords, err := session.readApproved(runStateRead)
-	if evidence != nil {
-		evidence.RunStateWindow.FinishedAt = time.Now().UTC()
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read run-state block: %w", err)
-	}
+	runStateWords := status[500-statusBase : 506-statusBase]
 	runState, err := decodeRunState(runStateWords)
 	if err != nil {
 		return nil, fmt.Errorf("decode run-state block: %w", err)
 	}
 
-	gridFrequencyCurrentWords, err := session.readApproved(gridFrequencyCurrentRead)
+	generatorEnergyWords := status[536-statusBase : 540-statusBase]
+	power, err := session.readApproved(powerBlockRead)
 	if err != nil {
-		return nil, fmt.Errorf("read grid frequency and currents: %w", err)
+		return nil, fmt.Errorf("read power block 604-708: %w", err)
 	}
+	// The parser enforces exactly 105 registers. Keep all halves of a
+	// measurement in this one FC03 response. Slice ends are exclusive.
+	const powerBase = powerBlockStart
+	generatorElectricalWords := power[661-powerBase : 672-powerBase]
+	// Unsupported generator values must not discard independently validated
+	// inverter measurements. Keep the entire generator group absent rather than
+	// inventing nonzero values or retaining previously published zeros.
+	generatorMetrics, generatorErr := decodeGeneratorZeroOnly(generatorPortModeWords, generatorEnergyWords, generatorElectricalWords)
+	if generatorErr != nil && !errors.Is(generatorErr, errGeneratorDomainUnvalidated) {
+		return nil, fmt.Errorf("decode generator telemetry: %w", generatorErr)
+	}
+
+	loadVoltageWords := power[640-powerBase : 647-powerBase]
+	loadVoltages, err := decodeLoadVoltages(loadVoltageWords)
+	if err != nil {
+		return nil, fmt.Errorf("decode load phase voltages: %w", err)
+	}
+	upsPowers, err := decodeUPSPowers(loadVoltageWords, power[696-powerBase:700-powerBase])
+	if err != nil {
+		return nil, fmt.Errorf("decode UPS load powers: %w", err)
+	}
+
+	gridPowers, gridPowerErr := decodeGridPowers(power[622-powerBase:626-powerBase], power[687-powerBase:691-powerBase])
+	if gridPowerErr != nil && !errors.Is(gridPowerErr, errPowerIncoherent) {
+		return nil, fmt.Errorf("decode grid powers: %w", gridPowerErr)
+	}
+
+	outputWords := power[627-powerBase : 639-powerBase]
+	loadLowWords := power[650-powerBase : 654-powerBase]
+	loadFrequencyWords := power[655-powerBase : 660-powerBase]
+	loadFrequency, err := decodeLoadFrequency(loadFrequencyWords)
+	if err != nil {
+		return nil, fmt.Errorf("decode load frequency: %w", err)
+	}
+	directLoadPowers, loadPowerErr := decodeDirectLoadPowers(loadLowWords, loadFrequencyWords)
+	if loadPowerErr != nil && !errors.Is(loadPowerErr, errPowerIncoherent) {
+		return nil, fmt.Errorf("decode direct-load powers: %w", loadPowerErr)
+	}
+	output, err := decodeOutputScalars(outputWords)
+	if err != nil {
+		return nil, fmt.Errorf("decode output scalars: %w", err)
+	}
+	outputPowers, outputPowerErr := decodeOutputActivePowers(outputWords, power[691-powerBase:696-powerBase])
+	if outputPowerErr != nil && !errors.Is(outputPowerErr, errPowerIncoherent) {
+		return nil, fmt.Errorf("decode output active powers: %w", outputPowerErr)
+	}
+
+	pv, err := decodePVInputs(power[672-powerBase:680-powerBase], c.capabilities.ratedPowerW)
+	if err != nil {
+		return nil, fmt.Errorf("decode PV inputs: %w", err)
+	}
+
+	gridFrequencyCurrentWords := power[609-powerBase : 620-powerBase]
 	gridFrequencyCurrent, err := decodeGridFrequencyCurrents(gridFrequencyCurrentWords)
 	if err != nil {
 		return nil, fmt.Errorf("decode grid frequency and currents: %w", err)
 	}
-	externalCTPowerHighWords, err := session.readApproved(externalCTPowerHighRead)
-	if err != nil {
-		return nil, fmt.Errorf("read external-CT power high words: %w", err)
+	externalCT, ctPowerErr := decodeExternalCT(gridFrequencyCurrentWords, power[705-powerBase:709-powerBase])
+	if ctPowerErr != nil && !errors.Is(ctPowerErr, errPowerIncoherent) {
+		return nil, fmt.Errorf("decode external-CT currents and powers: %w", ctPowerErr)
 	}
-	externalCT, err := decodeExternalCT(gridFrequencyCurrentWords, externalCTPowerHighWords)
-	if err != nil {
-		return nil, fmt.Errorf("decode external-CT currents and powers: %w", err)
-	}
-	internalGridPowerLowWords, err := session.readApproved(internalGridPowerLowRead)
-	if err != nil {
-		return nil, fmt.Errorf("read internal-grid power low words: %w", err)
-	}
-	internalGridPowerHighWords, err := session.readApproved(internalGridPowerHighRead)
-	if err != nil {
-		return nil, fmt.Errorf("read internal-grid power high words: %w", err)
-	}
-	internalGridPowers, err := decodeInternalGridPowers(internalGridPowerLowWords, internalGridPowerHighWords)
-	if err != nil {
-		return nil, fmt.Errorf("decode internal-grid powers: %w", err)
+	internalGridPowers, internalPowerErr := decodeInternalGridPowers(power[604-powerBase:608-powerBase], power[700-powerBase:704-powerBase])
+	if internalPowerErr != nil && !errors.Is(internalPowerErr, errPowerIncoherent) {
+		return nil, fmt.Errorf("decode internal-grid powers: %w", internalPowerErr)
 	}
 
 	metricValues := []metricValue{
@@ -392,9 +322,6 @@ func (c *Client) Fetch(ctx context.Context) (*model.Snapshot, error) {
 		{key: "C_V_L2", value: loadVoltages[1]},
 		{key: "C_V_L3", value: loadVoltages[2]},
 		{key: "L_F", value: loadFrequency},
-		{key: "LPP_A", value: directLoadPowers.phasesW[0]},
-		{key: "LPP_B", value: directLoadPowers.phasesW[1]},
-		{key: "LPP_C", value: directLoadPowers.phasesW[2]},
 		{key: "E_Puse_t1", value: directLoadPowers.totalW},
 		{key: "G_V_L1", value: gridVoltages[0]},
 		{key: "G_V_L2", value: gridVoltages[1]},
@@ -403,18 +330,6 @@ func (c *Client) Fetch(ctx context.Context) (*model.Snapshot, error) {
 		{key: "G_C_L1", value: gridFrequencyCurrent.currents[0]},
 		{key: "G_C_L2", value: gridFrequencyCurrent.currents[1]},
 		{key: "G_C_L3", value: gridFrequencyCurrent.currents[2]},
-		{key: "G_P_L1", value: gridPowers[0]},
-		{key: "G_P_L2", value: gridPowers[1]},
-		{key: "G_P_L3", value: gridPowers[2]},
-		{key: "PG_Pt1", value: gridPowers[3]},
-		{key: "CT1_P_E", value: externalCT.powersW[0]},
-		{key: "CT2_P_E", value: externalCT.powersW[1]},
-		{key: "CT3_P_E", value: externalCT.powersW[2]},
-		{key: "CT_T_E", value: externalCT.powersW[3]},
-		{key: "GS_A", value: internalGridPowers[0]},
-		{key: "GS_B", value: internalGridPowers[1]},
-		{key: "GS_C", value: internalGridPowers[2]},
-		{key: "GS_T", value: internalGridPowers[3]},
 		{key: "AV1", value: output.voltages[0]},
 		{key: "AV2", value: output.voltages[1]},
 		{key: "AV3", value: output.voltages[2]},
@@ -438,13 +353,31 @@ func (c *Client) Fetch(ctx context.Context) (*model.Snapshot, error) {
 		{key: "B_C1", value: batteryCurrent},
 		{key: "AC", value: float64(acRelayStatus)},
 	}
-	if outputPowerErr == nil {
+	// Publish only complete, coherent power groups. Independent measurements
+	// (including the direct-load total, CT currents and SOC) stay current.
+	if loadPowerErr == nil {
 		metricValues = append(metricValues,
-			metricValue{key: "INV_O_P_L1", value: outputPowers[0]},
-			metricValue{key: "INV_O_P_L2", value: outputPowers[1]},
-			metricValue{key: "INV_O_P_L3", value: outputPowers[2]},
-			metricValue{key: "INV_O_P_T", value: outputPowers[3]},
+			metricValue{key: "LPP_A", value: directLoadPowers.phasesW[0]},
+			metricValue{key: "LPP_B", value: directLoadPowers.phasesW[1]},
+			metricValue{key: "LPP_C", value: directLoadPowers.phasesW[2]},
 		)
+	}
+	for _, group := range [...]struct {
+		keys   [4]string
+		values [4]float64
+		err    error
+	}{
+		{[4]string{"G_P_L1", "G_P_L2", "G_P_L3", "PG_Pt1"}, gridPowers, gridPowerErr},
+		{[4]string{"CT1_P_E", "CT2_P_E", "CT3_P_E", "CT_T_E"}, externalCT.powersW, ctPowerErr},
+		{[4]string{"GS_A", "GS_B", "GS_C", "GS_T"}, internalGridPowers, internalPowerErr},
+		{[4]string{"INV_O_P_L1", "INV_O_P_L2", "INV_O_P_L3", "INV_O_P_T"}, outputPowers, outputPowerErr},
+	} {
+		if group.err != nil {
+			continue
+		}
+		for i, key := range group.keys {
+			metricValues = append(metricValues, metricValue{key: key, value: group.values[i]})
+		}
 	}
 	metricValues = append(metricValues, bmsMetrics...)
 	metricValues = append(metricValues, energyMetrics...)
@@ -514,9 +447,11 @@ func (c *Client) Fetch(ctx context.Context) (*model.Snapshot, error) {
 		log.Warn().Err(generatorErr).Str("source", c.Name()).
 			Msg("omitting unvalidated generator telemetry; publishing validated inverter measurements")
 	}
-	if outputPowerErr != nil {
-		log.Warn().Err(outputPowerErr).Str("source", c.Name()).
-			Msg("omitting incoherent output active powers; publishing remaining validated measurements")
+	for _, powerErr := range []error{loadPowerErr, gridPowerErr, ctPowerErr, internalPowerErr, outputPowerErr} {
+		if powerErr != nil {
+			log.Warn().Err(powerErr).Str("source", c.Name()).
+				Msg("omitting incoherent power group from this poll")
+		}
 	}
 	return &model.Snapshot{
 		Source:         c.Name(),

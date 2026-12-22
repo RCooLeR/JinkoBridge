@@ -134,7 +134,13 @@ func validModbusValidationEvidence(snapshot *model.Snapshot) bool {
 		return false
 	}
 	previous := e.StartedAt
-	for _, window := range [...]model.ModbusReadWindow{e.BMSWindow, e.RelayWindow, e.AlertWindow, e.RunStateWindow} {
+	// The combined status reply has one window for all three fields. Keep
+	// validating older separate observations in their original strict order.
+	windows := []model.ModbusReadWindow{e.BMSWindow, e.RelayWindow}
+	if e.RelayWindow != e.AlertWindow || e.RelayWindow != e.RunStateWindow {
+		windows = append(windows, e.AlertWindow, e.RunStateWindow)
+	}
+	for _, window := range windows {
 		if window.StartedAt.Before(previous) || window.FinishedAt.Before(window.StartedAt) || window.FinishedAt.After(e.FinishedAt) {
 			return false
 		}

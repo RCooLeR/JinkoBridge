@@ -89,8 +89,10 @@ after fallback rather than invented or emitted with competing labels. Shelly
 
 Stage 31 validates the six raw metadata strings introduced in Stage 30 and
 enables their four cached reads by default. It also promotes five independent
-BMS mirrors (three new keys, two alias replacements). Stage 37 combines the output low/high reads: current counts are 31 first /
-25 subsequent, or 27 first / 25 subsequent with metadata explicitly disabled.
+BMS mirrors (three new keys, two alias replacements). Stages 38 and 39 combine the
+approved electrical and status fields into two fixed responses. Together with
+generator mode and BMS mirrors, each poll needs four reads. The first poll
+needs 10 reads by default or six with metadata disabled.
 The BMS voltage scale follows the HV table and matching target/cloud readings;
 the LV table's different scale is not claimed to agree. The unresolved fields
 within that block remain ignored, not converted into guessed values.
@@ -108,26 +110,15 @@ These exceptions do not admit wider power values or the unresolved BMS fields.
 
 ## Open Work
 
-### MB-001 TODO: Exact Raw/Relay-State Bracket for Registers 551-552
+### MB-001 TODO: Relay-State Bracket for Registers 551-552
 
-**Status:** repeated complete target fetches prove transport and decoder
-acceptance; exact raw-word evidence and a relay-state bracket remain pending.
-
-Two compatible read-only maps and the canonical cloud schema support the
-current narrow promotion. Repeated production snapshots with the exact 80-core
-Modbus surface could only succeed after the fixed `551 x 2` response passed all
-framing and decoder gates, so the earlier first-read debt is closed. A
-supervised raw capture must still retain both complete words and compare
-register 552 with the contemporaneous AC relay state. It must include the
-complete raw register 551, not only the low nibble that normal metric output
-exposes, so any upper bits are visible. Named interpretation of register-552
-relay and dry-contact bits needs separate observed state transitions; the
-current raw-U16 contract does not claim that every documented bit has been
-live-proven. The read must not toggle a relay or power state.
-
-The Stage-33 passive collector preserves both complete words, including R551
-upper bits, on the first accepted sample and bounded status transitions. Use
-its per-read window for the relay-state bracket; it does not assign bit names.
+Stage 39 captured both complete words (`R551=0x0001`, `R552=0x0007`).
+Independent confirmation of the AC relay state at the time of the read
+remains open. The passive collector preserves both words, including R551
+upper bits. Use the shared status-block window to compare naturally occurring
+state transitions with the display. Do not toggle a relay or power state.
+The bridge publishes only the validated low nibble of R551 and the full
+raw R552 mask. No individual relay or dry-contact bits are interpreted.
 
 ### MB-002 TODO: Exact Negative Inverter-Output Capture
 
@@ -152,11 +143,10 @@ Two compatible maps define unsigned low-first pairs 640/696, 641/697,
 identity-matched Solarman sample measured `34/71/292 W`, total `397 W`;
 the exact four-minute-32-second offset is recorded in Stage 28.
 
-Production reuses the existing `640 x 7` block and immediately reads
-`696 x 4`, replacing the redundant `643 x 1` scalar request. It emits distinct
-canonical `C_P_L1..3` and preserves the existing `UPS_P` identity. Every high
-word must remain zero; each low word retains its unsigned `0..65535 W`
-domain, including the previous total's full range. Total is its own measured
+Production pairs R640–643 with R696–699 from a single `604 x 105` response.
+It emits distinct canonical `C_P_L1..3` and preserves the existing `UPS_P`
+identity. Every high word must remain zero. Each low word retains its
+unsigned `0..65535 W` domain, including the previous total's full range. Total is its own measured
 pair, not a phase sum or an alias for `E_Puse_t1`.
 
 This is a bounded subset of the documented U32 format, not validation of
@@ -220,7 +210,8 @@ phase-sum equality requirement. The power keys are `CT1_P_E`, `CT2_P_E`,
 `CT3_P_E`, and `CT_T_E`; currents use distinct Modbus-local keys. Internal
 currents 610-612 still supply `G_C_L1..3` and are never relabelled as CT.
 
-Retain a naturally occurring export capture with contemporaneous cloud/display
+Stage 38 captured all four negative CT powers in one response. Independent
+export and current correlation still require contemporaneous cloud/display
 CT values, plus an independently labelled CT-current comparison. User
 confirmation and synthetic signed test vectors do not replace these live
 checks. Do not infer a universal phase-sum invariant from the positive sample.
@@ -231,7 +222,8 @@ and target evidence; do not widen a constant or cap it by inverter rated power.
 ### MB-007 TODO: Internal Power Evidence (Reactive Work Excluded)
 
 **Status:** internal active-power publication implemented after positive target
-correlation; exact negative-flow capture remains acceptance-evidence debt.
+correlation. Stage 38 captured negative powers. Independent negative-flow
+correlation remains open.
 Reactive-power mapping is excluded from further work by the owner's
 2026-10-08 decision. The following reactive notes are historical evidence,
 not a pending read or implementation plan.
@@ -263,10 +255,9 @@ canonical sign extension and the `-32767..32767 W` coherence envelope.
 
 Local powers `98/86/148 W`, total `332 W`, closely matched the owner's fresh
 `17:31:27Z` cloud `98/84/148 W`, total `330 W`, during a reported stable load.
-The sample is positive with all-zero high words, not proof of a negative raw
-pair or wide power domain. Retain a naturally occurring negative-flow capture
-with the corresponding cloud/display values; wider power needs coherent
-acquisition evidence. Do not infer a universal phase-sum equality or an alias
+Stage 38 later captured `-1762/-1768/-1759 W`, total `-5289 W`, with all four
+high words `0xFFFF`. A contemporaneous cloud or display comparison is still
+needed to verify magnitudes. Do not infer universal phase-sum equality or an alias
 between internal, external CT, and selected grid power.
 
 Cloud keys `GS_A`, `GS_B`, `GS_C`, and `GS_T` represent internal power, not the
@@ -360,12 +351,9 @@ cloud/display value before claiming an exact negative magnitude or enabling a
 signed total. Preserve all four independent pairs; do not add a phase-sum
 equality gate because a live positive sample already disproved that invariant.
 
-The non-negative total range is not a complete torn-sign guard if the actual
-total can cross below zero. Full coherence while retaining values above
-`32767 W` requires a target-validated acquisition strategy, such as one
-contiguous block that returns both halves coherently or fixed high/low/high
-bracketing. Do not narrow the total merely to the inverter rating: the
-pass-through current rating is a separate limit.
+Stage 38 uses one contiguous response for both halves of the dedicated total.
+A single reply cannot guarantee atomic updates inside the device. Keep R659
+at zero until target evidence establishes signed totals and their meaning.
 
 ### MB-010 TODO: Nonzero Generator Telemetry
 
@@ -511,20 +499,17 @@ numeric alias that only happens to match one fixture.
 
 ### MB-018 TODO: Wider Grid-Power Coherence Domain
 
-**Status:** current `-32767..32767 W` domain is fail-closed; wider values need
-an acquisition-coherence design and target evidence.
+**Status** The verified domain remains `-32767..32767 W`. Stage 38 obtains
+both halves in one fixed FC03 reply. Values beyond the current limit still
+require independent target evidence.
 
-The 2026-08-19 production event proved that separate low/high grid-power reads
-can straddle a sign transition. Do not restore the former `±65535 W` envelope
-by changing only a numeric constant: phase-sum-preserving torn pairs can pass
-that range. A wider contract requires a fixed, no-retry pairing strategy such
-as high/low/high sign-word bracketing with identical outer high blocks, or a
-single target-validated contiguous read that supplies both halves coherently.
-Either design must retain one connection, fixed request order/count, canonical
-sign extension, exact signed phase sum, no partial snapshot, and priority
-fallback. It also needs boundary values above `32767 W`, both zero-crossing
-directions, protocol golden tests, and redacted target evidence before the
-production domain can widen.
+The 2026-08-19 production event showed that separate grid-power reads could
+straddle a sign transition. Even a single response cannot guarantee atomic
+updates inside the inverter. A wider range could admit mismatched pairs
+that also pass the phase-sum check. Before widening the domain, verify
+boundary values above `32767 W`, both directions of sign change and exact
+signed phase sums against independently measured values. Preserve canonical
+sign extension, fixed read order and count, one connection and no retries.
 
 ## Definition of Done for a Backlog Item
 

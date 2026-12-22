@@ -33,6 +33,7 @@ type readSession struct {
 	plan         []readID
 	requests     [][]byte
 	next         int
+	requestsSent int
 	heartbeats   int
 	failed       error
 	closeOnce    sync.Once
@@ -117,40 +118,14 @@ func openReadSession(
 }
 
 func fetchReadPlan(includeProfileGates, includeMetadata bool) []readID {
-	plan := make([]readID, 0, 31)
+	plan := make([]readID, 0, 10)
 	if includeProfileGates {
 		plan = append(plan, deviceTypeRead, capabilityRead)
 		if includeMetadata {
 			plan = append(plan, protocolVersionRead, controllerVersionsRead, firmwareWordsRead, batteryInputCodeRead)
 		}
 	}
-	return append(plan,
-		generatorPortModeRead,
-		generatorEnergyRead,
-		generatorElectricalRead,
-		loadVoltageRead,
-		upsPowerHighRead,
-		directLoadPowerLowRead,
-		loadFrequencyRead,
-		gridVoltageRead,
-		gridPowerLowRead,
-		gridPowerHighRead,
-		outputBlockRead,
-		pvInputRead,
-		inverterTemperatureRead,
-		batteryTemperatureRead,
-		batteryVoltageSOCRead,
-		batteryFlowRead,
-		bmsMirrorsRead,
-		energyRead,
-		relayStatusRead,
-		warningFaultRead,
-		runStateRead,
-		gridFrequencyCurrentRead,
-		externalCTPowerHighRead,
-		internalGridPowerLowRead,
-		internalGridPowerHighRead,
-	)
+	return append(plan, generatorPortModeRead, bmsMirrorsRead, statusBlockRead, powerBlockRead)
 }
 
 func (session *readSession) readApproved(id readID) ([]uint16, error) {
@@ -178,6 +153,11 @@ func (session *readSession) readApproved(id readID) ([]uint16, error) {
 
 	guarded := newSingleExpectedWriteConn(session.conn, approvedRequest)
 	written, err := guarded.Write(approvedRequest) // The sole application-layer send for this request.
+	// A complete request counts even when the response times out or fails
+	// validation. The plan cursor advances only after a valid reply.
+	if written == len(approvedRequest) {
+		session.requestsSent++
+	}
 	if err != nil {
 		return nil, session.fail(session.contextualError(fmt.Errorf("send approved FC03 request %d (%d/%d bytes): %w", id, written, len(approvedRequest), err)))
 	}

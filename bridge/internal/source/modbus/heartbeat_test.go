@@ -139,7 +139,7 @@ func TestReadSessionHeartbeatBudgetIsSharedAcrossEntireFetch(t *testing.T) {
 	if values, err := session.readApproved(generatorPortModeRead); err == nil || len(values) != 0 {
 		t.Fatalf("fifth heartbeat returned values/error = %v/%v, want failure", values, err)
 	}
-	if _, err := session.readApproved(generatorEnergyRead); err == nil || !strings.Contains(err.Error(), "poisoned") {
+	if _, err := session.readApproved(bmsMirrorsRead); err == nil || !strings.Contains(err.Error(), "poisoned") {
 		t.Fatalf("read after heartbeat limit error = %v, want poisoned session", err)
 	}
 	assertHeartbeatTestWrites(t, conn, deviceTypeRead, capabilityRead, generatorPortModeRead)
