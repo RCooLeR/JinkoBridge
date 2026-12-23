@@ -28,6 +28,21 @@ Use JDK 17 and Android SDK Platform 37.2. The Gradle wrapper is checksum-pinned.
 .\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
-On macOS/Linux use `bash gradlew` with the same tasks. The APK is `app/build/outputs/apk/debug/app-debug.apk`. This initial build uses the local Android debug signing key for sideloading; keep the same key for future in-place updates. It is not a Play Store release.
+On macOS/Linux use `bash gradlew` with the same tasks. The debug APK is `app/build/outputs/apk/debug/app-debug.apk`
+and uses the local Android debug signing key.
+
+## Release signing
+
+Website APKs (`:app:assembleRelease`) and Google Play upload bundles (`:app:bundleRelease`) use separate
+pinned signing keys kept outside git under `<Development>/keys/rcooler/jinkoequalizer` (override with
+`-Pjinkoequalizer.keysDir=/absolute/path`). Run the two release commands in separate, exact Gradle invocations;
+there is no debug-key fallback and release signing disables Gradle configuration cache
+(`org.gradle.configuration-cache=false`). Both keys are unpublished first-release identities and cannot replace
+an existing debug install without uninstalling first.
+
+| Command | External keystore | Certificate SHA-256 |
+|---|---|---|
+| `:app:assembleRelease` (website) | `android-website/jinkoequalizer-release.jks` (`keystore.properties` beside it) | `d8e8ccca1237c893c536573a21780aa628e5cc8f6fe40f747ec86b750bf963e5` |
+| `:app:bundleRelease` (Google Play upload) | `android-play/jinkoequalizer-upload.jks` (`keystore.properties` beside it) | `db7998b7dba2e9ff01fe135f9b42863513822456266382bd9476dd9cc4374c3f` |
 
 Unit tests exercise bridge parsing and freshness, record validation, chronological group checkpoints, JSON round trips, export escaping and URL validation. The app uses Android's atomic file replacement for storage and the system document picker for import/export; it does not request broad storage permissions.
