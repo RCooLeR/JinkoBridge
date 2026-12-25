@@ -432,6 +432,35 @@ func TestIndependentGridLoadRejectsNonGridMetricsWithoutKeepingMeterUp(t *testin
 	}
 }
 
+func TestIndependentGridLoadCachesHealthySnapshotWhileBrokerDisconnected(t *testing.T) {
+	publisher, client := newPersistentPublisher(t, filepath.Join(t.TempDir(), "discovery.json"))
+	defer publisher.Close()
+	observer := publisher.GridLoadObserver()
+
+	client.mu.Lock()
+	client.open = false
+	client.mu.Unlock()
+	if err := observer.OnPollSuccess(gridLoadSnapshotAt(time.Now().UTC(), 750), time.Second); err != nil {
+		t.Fatalf("disconnected independent grid poll returned error: %v", err)
+	}
+	if publisher.lastAvailability != availabilityOnline || !publisher.gridLoadUp {
+		t.Fatalf("disconnected poll rolled back healthy state: avail=%s gridLoadUp=%v", publisher.lastAvailability, publisher.gridLoadUp)
+	}
+
+	client.mu.Lock()
+	client.open = true
+	client.mu.Unlock()
+	client.clear()
+	publisher.onConnect(client)
+	state := publishedState(t, client, independentStateTopic)
+	if state.GridLoadUp == nil || !*state.GridLoadUp || derefFloat(state.Metrics["grid_load_total_power"]) != 750 {
+		t.Fatalf("reconnect did not replay healthy cached grid snapshot: %+v", state)
+	}
+	if values := client.payloadsForTopic(publisher.availabilityTopic); len(values) != 1 || values[0] != availabilityOnline {
+		t.Fatalf("reconnect availability = %v, want online", values)
+	}
+}
+
 func assertStreamAvailability(t *testing.T, discovery map[string]any, flag, metricKey string) {
 	t.Helper()
 	if discovery["availability_mode"] != "all" {

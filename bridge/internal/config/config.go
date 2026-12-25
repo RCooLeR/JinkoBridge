@@ -1226,9 +1226,29 @@ func secretValue(c *cli.Command, valueName string, fileName string) (string, err
 	if path == "" {
 		return "", nil
 	}
-	raw, err := os.ReadFile(path)
+	pathInfo, err := os.Lstat(path)
 	if err != nil {
 		return "", fmt.Errorf("read %s: %w", fileName, err)
+	}
+	if pathInfo.Mode()&os.ModeSymlink != 0 || !pathInfo.Mode().IsRegular() {
+		return "", fmt.Errorf("%s must be a readable regular file and must not be a symlink", fileName)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return "", fmt.Errorf("read %s: %w", fileName, err)
+	}
+	defer func() { _ = file.Close() }()
+	openedInfo, err := file.Stat()
+	if err != nil || !openedInfo.Mode().IsRegular() || !os.SameFile(pathInfo, openedInfo) {
+		return "", fmt.Errorf("%s must remain the same regular file while it is read", fileName)
+	}
+	const maxLegacySecretBytes = 1 << 20
+	raw, err := io.ReadAll(io.LimitReader(file, maxLegacySecretBytes+1))
+	if err != nil {
+		return "", fmt.Errorf("read %s: %w", fileName, err)
+	}
+	if int64(len(raw)) > maxLegacySecretBytes {
+		return "", fmt.Errorf("%s exceeds %d bytes", fileName, maxLegacySecretBytes)
 	}
 	return strings.TrimRight(string(raw), "\r\n"), nil
 }
