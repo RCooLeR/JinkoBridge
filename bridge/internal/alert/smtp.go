@@ -83,6 +83,8 @@ func (n *SMTPNotifier) Notify(ctx context.Context, subject string, body string) 
 	}
 	defer func() { _ = conn.Close() }()
 	defer func() { _ = client.Close() }()
+	stopCancel := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
+	defer stopCancel()
 	if err := conn.SetDeadline(time.Now().Add(n.cfg.Timeout)); err != nil {
 		return err
 	}
@@ -113,6 +115,7 @@ func (n *SMTPNotifier) Notify(ctx context.Context, subject string, body string) 
 }
 
 func (n *SMTPNotifier) buildMessage(subject string, body string) []byte {
+	normalizedBody := strings.ReplaceAll(strings.ReplaceAll(body, "\r\n", "\n"), "\n", "\r\n")
 	headers := []string{
 		fmt.Sprintf("From: %s", n.from.String()),
 		fmt.Sprintf("To: %s", n.toHeader),
@@ -121,7 +124,7 @@ func (n *SMTPNotifier) buildMessage(subject string, body string) []byte {
 		"MIME-Version: 1.0",
 		"Content-Type: text/plain; charset=UTF-8",
 		"",
-		body,
+		normalizedBody,
 	}
 	return []byte(strings.Join(headers, "\r\n"))
 }
@@ -163,10 +166,14 @@ func (n *SMTPNotifier) dial(ctx context.Context) (*smtp.Client, net.Conn, error)
 	dialer := &net.Dialer{Timeout: n.cfg.Timeout}
 
 	if n.cfg.SMTPUseTLS {
-		conn, err := tls.DialWithDialer(dialer, "tcp", n.addr, &tls.Config{
-			ServerName: n.cfg.SMTPHost,
-			MinVersion: tls.VersionTLS12,
-		})
+		tlsDialer := &tls.Dialer{
+			NetDialer: dialer,
+			Config: &tls.Config{
+				ServerName: n.cfg.SMTPHost,
+				MinVersion: tls.VersionTLS12,
+			},
+		}
+		conn, err := tlsDialer.DialContext(ctx, "tcp", n.addr)
 		if err != nil {
 			return nil, nil, err
 		}

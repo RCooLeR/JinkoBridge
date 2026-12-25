@@ -392,7 +392,13 @@ func runHealthcheck(parent context.Context, endpoint string, timeout time.Durati
 	if err != nil {
 		return err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	hc := &http.Client{
+		Timeout: timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := hc.Do(req)
 	if err != nil {
 		return err
 	}

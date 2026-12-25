@@ -181,7 +181,7 @@ func (c *GridLoadClient) Fetch(ctx context.Context) (*model.Snapshot, error) {
 
 	return &model.Snapshot{
 		Source:      c.Name(),
-		DeviceSN:    strings.Trim(strings.TrimPrefix(c.baseURL.Host, "["), "]"),
+		DeviceSN:    c.baseURL.Hostname(),
 		CollectedAt: time.Now().UTC(),
 		Metrics:     metrics,
 		Meta: map[string]string{

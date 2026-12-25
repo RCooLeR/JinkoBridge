@@ -452,7 +452,7 @@ func (p *Publisher) publishSnapshotLocked(snapshot *model.Snapshot, duration tim
 		}
 		if err := p.publishString(msg.topic, msg.payload, true); err != nil {
 			p.logPublishSkipped(err, msg.topic)
-			if p.independentMeters() {
+			if p.independentMeters() && !errors.Is(err, errClientNotConnected) {
 				return err
 			}
 			return nil
@@ -465,14 +465,14 @@ func (p *Publisher) publishSnapshotLocked(snapshot *model.Snapshot, duration tim
 
 	if err := p.publishBytes(stateTopic, payload, p.cfg.Retain); err != nil {
 		p.logPublishSkipped(err, stateTopic)
-		if p.independentMeters() {
+		if p.independentMeters() && !errors.Is(err, errClientNotConnected) {
 			return err
 		}
 		return nil
 	}
 	if err := p.publishString(p.availabilityTopic, p.lastAvailability, p.cfg.Retain); err != nil {
 		p.logPublishSkipped(err, p.availabilityTopic)
-		if p.independentMeters() {
+		if p.independentMeters() && !errors.Is(err, errClientNotConnected) {
 			return err
 		}
 		return nil

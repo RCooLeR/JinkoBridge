@@ -1107,7 +1107,11 @@ func (c *Client) performRefresh(ctx context.Context, material refreshMaterial) (
 		UpdatedAt:               updatedAt,
 		RefreshOutcomeUncertain: false,
 	}
-	persistErr := c.persistRefreshedTokenState(transactionCtx, statePath, state)
+	// Decouple durability persistence retries from the HTTP transaction timeout
+	// so a slow OAuth response cannot starve saving a rotated refresh token.
+	persistCtx, cancelPersist := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancelPersist()
+	persistErr := c.persistRefreshedTokenState(persistCtx, statePath, state)
 
 	c.tokenMu.Lock()
 	c.refreshInFlight = false

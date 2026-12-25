@@ -532,6 +532,10 @@ func (c *Client) doJSON(ctx context.Context, method, path string, withAppLang bo
 		return nil, 0, newRequestFailure(stage, 0, "encode-request", err)
 	}
 
+	if err := c.waitForRequestBudget(ctx); err != nil {
+		return nil, 0, err
+	}
+
 	req, err := http.NewRequestWithContext(ctx, method, u, bytes.NewReader(payload))
 	if err != nil {
 		return nil, 0, newRequestFailure(stage, 0, requestFailureCategory("build-request", err), err)
@@ -546,10 +550,6 @@ func (c *Client) doJSON(ctx context.Context, method, path string, withAppLang bo
 		}
 		req.Header.Set("Authorization", tokenType+" "+strings.TrimSpace(c.token.AccessToken))
 		c.mu.Unlock()
-	}
-
-	if err := c.waitForRequestBudget(ctx); err != nil {
-		return nil, 0, err
 	}
 
 	log.Info().
