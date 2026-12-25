@@ -108,7 +108,12 @@ func NewRunner(src source.Source, interval time.Duration, state *State, alerts *
 }
 
 func (r *Runner) Run(ctx context.Context) {
-	r.runNoSuccessfulPollMonitor(ctx)
+	monitorDone := r.runNoSuccessfulPollMonitor(ctx)
+	defer func() {
+		if monitorDone != nil {
+			<-monitorDone
+		}
+	}()
 	r.pollOnce(ctx)
 
 	ticker := time.NewTicker(r.interval)
@@ -124,13 +129,15 @@ func (r *Runner) Run(ctx context.Context) {
 	}
 }
 
-func (r *Runner) runNoSuccessfulPollMonitor(ctx context.Context) {
+func (r *Runner) runNoSuccessfulPollMonitor(ctx context.Context) <-chan struct{} {
 	if r.alerts == nil || r.alertCfg.NoSuccessfulPollWindow <= 0 {
-		return
+		return nil
 	}
 
 	interval := noSuccessfulPollMonitorInterval(r.alertCfg.NoSuccessfulPollWindow)
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		// This monitor is intentionally outside the poll loop so it still fires
 		// when a source Fetch call hangs and no normal failure path can run.
 		ticker := time.NewTicker(interval)
@@ -145,6 +152,7 @@ func (r *Runner) runNoSuccessfulPollMonitor(ctx context.Context) {
 			}
 		}
 	}()
+	return done
 }
 
 func noSuccessfulPollMonitorInterval(window time.Duration) time.Duration {

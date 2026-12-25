@@ -2,11 +2,13 @@ package alert
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"mime"
 	"net/mail"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/RCooLeR/jinko-exporter/bridge/internal/config"
 )
@@ -131,5 +133,40 @@ func TestNewSMTPNotifierFormatsIPv6Endpoint(t *testing.T) {
 	}
 	if notifier.cfg.SMTPHost != "2001:db8::1" {
 		t.Fatalf("normalized SMTP host = %q, want unbracketed IPv6 host", notifier.cfg.SMTPHost)
+	}
+}
+
+func TestSMTPMessageNormalizesBareLFToCRLF(t *testing.T) {
+	notifier, err := NewSMTPNotifier(config.AlertConfig{
+		SMTPHost:      "smtp.example.test",
+		SMTPPort:      587,
+		SMTPFromEmail: "alerts@example.test",
+		SMTPToEmails:  []string{"operator@example.test"},
+	})
+	if err != nil {
+		t.Fatalf("NewSMTPNotifier() error = %v", err)
+	}
+	raw := notifier.buildMessage("Alert", "line1\nline2\r\nline3")
+	if !bytes.Contains(raw, []byte("line1\r\nline2\r\nline3")) {
+		t.Fatalf("message body did not normalize LF to CRLF: %q", raw)
+	}
+}
+
+func TestSMTPImplicitTLSDialHonorsCanceledContext(t *testing.T) {
+	notifier, err := NewSMTPNotifier(config.AlertConfig{
+		SMTPHost:      "127.0.0.1",
+		SMTPPort:      1,
+		SMTPUseTLS:    true,
+		SMTPFromEmail: "alerts@example.test",
+		SMTPToEmails:  []string{"operator@example.test"},
+		Timeout:       time.Second,
+	})
+	if err != nil {
+		t.Fatalf("NewSMTPNotifier() error = %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := notifier.Notify(ctx, "Alert", "Body"); err == nil {
+		t.Fatal("Notify() error = nil with canceled context")
 	}
 }
