@@ -9,6 +9,12 @@ JinkoBridge (`jinko_exporter`) is an unofficial read-only bridge for Jinko and c
 
 ## [Changelog](https://github.com/RCooLeR/jinko-exporter/releases)
 
+### 1.2.1 - 2026-12-27
+
+- Hardened MQTT reconnect replay, SMTP/Home Assistant alerts, and inverter/Shelly source clients.
+- Preserved Modbus telemetry coherence across firmware revisions and bounded reads, and isolated unvalidated generator telemetry.
+- Updated Go to 1.27.5 with security fixes (`gorilla/websocket` GO-2026-6278, `GO-2026-5932`, `paho.mqtt.golang` 1.5.2, `urfave/cli/v3` 3.17.0, `golang.org/x/net` 0.65.0), container images to `golang:1.27.5-alpine3.25` and `alpine:3.25.1`, card toolchains to Node 24.24.0 / TypeScript 7.1.2 / Vite 8.4.6, and release tooling to GoReleaser 2.20.7.
+
 ### 1.2.0 - 2026-11-11
 
 - Added an optional upstream Shelly Pro 3EM grid-input meter and stabilizer support in the Home Assistant cards.
@@ -16,13 +22,6 @@ JinkoBridge (`jinko_exporter`) is an unofficial read-only bridge for Jinko and c
 - Shelly telemetry stays live independently of the inverter; stale and offline cloud telemetry is rejected.
 - Persistent MQTT discovery state and additional diagnostics.
 - Bridge migrated to Go 1.27 (built with 1.27.4); cards migrated to TypeScript 7 and Vite 8 and now show the net daily grid balance.
-
-### 1.1.0 - 2026-08-17
-
-- Added the local Solarman V5/Modbus source with hardened failover between the local, Jinko and Solarman sources.
-- Added Shelly Pro 3EM grid-load metering.
-- Added a new Home Assistant cards package.
-- Hardened release verification and packaging.
 
 Full history: [GitHub Releases](https://github.com/RCooLeR/jinko-exporter/releases)
 
