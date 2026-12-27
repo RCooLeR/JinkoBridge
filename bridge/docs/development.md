@@ -8,11 +8,11 @@ pass; the older `main` and feature branches are historical, not release targets.
 
 ## Toolchain
 
-- Go 1.27.4, as declared by `bridge/go.mod`.
-- Node.js 24.22.1, as pinned by the repository `.node-version`; both card packages support Node.js `^24.22.1` and declare npm 12.2.1 as their package manager.
+- Go 1.27.5, as declared by `bridge/go.mod`.
+- Node.js 24.24.0, as pinned by the repository `.node-version`; both card packages support Node.js `^24.24.0` and declare npm 12.2.3 as their package manager.
 - A Docker release with BuildKit support for cache mounts, linked copies, and file-permission flags.
 
-Install the package manager declared by either card package before running npm commands, for example `npm install --global npm@12.2.1`. CI reads the pin from `package.json` instead of using the npm version bundled with Node. npm 12 blocks dependency lifecycle scripts unless explicitly approved; keep that default and review any future script requirement before adding an `allowScripts` policy.
+Install the package manager declared by either card package before running npm commands, for example `npm install --global npm@12.2.3`. CI reads the pin from `package.json` instead of using the npm version bundled with Node. npm 12 blocks dependency lifecycle scripts unless explicitly approved; keep that default and review any future script requirement before adding an `allowScripts` policy.
 
 Use the repository-pinned toolchains when reproducing CI or release builds. This keeps local type stripping, package-lock resolution, and Go module selection consistent with automation.
 
@@ -34,7 +34,7 @@ go mod tidy -diff
 go vet ./...
 go test ./... -cover
 go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
-go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 ```
 
 The CI workflow also runs `go test ./... -race -cover` on Ubuntu. On Windows this requires cgo and a C toolchain.
@@ -81,7 +81,7 @@ Build from the repository root:
 docker build -f bridge/Dockerfile -t rcooler/jinko-exporter:local bridge
 ```
 
-The Docker build uses a Go 1.27.5/Alpine 3.24 builder and an Alpine 3.24.4 runtime, both pinned to multi-platform image digests. BuildKit caches Go modules and compilation artifacts between builds. The final image contains the statically linked bridge and CA certificates, runs as the fixed non-root user `65532:65532`, and includes the bridge healthcheck.
+The Docker build uses a Go 1.27.5/Alpine 3.25 builder and an Alpine 3.25.1 runtime, both pinned to multi-platform image digests. BuildKit caches Go modules and compilation artifacts between builds. The final image contains the statically linked bridge and CA certificates, runs as the fixed non-root user `65532:65532`, and includes the bridge healthcheck.
 
 Local Docker builds default to `BUILD_METADATA=source`. This ignores any
 `VERSION`, `COMMIT` and `DATE` arguments left in Compose. The version is
