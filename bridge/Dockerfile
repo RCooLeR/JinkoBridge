@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # --- Stage 1: Build the Go binary ---
-FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.24@sha256:b06f2e2c1335c73a9a528db388690cf5190e2d93d1352bfe962ddd2cfc21b968 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS builder
 
 ENV GOTOOLCHAIN=local
 
@@ -52,7 +52,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     -o /out/jinko-exporter .
 
 # --- Stage 2: Create a lightweight image with the binary only ---
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 # Add CA certificates for upstream HTTPS and a fixed non-root identity.
 RUN apk add --no-cache ca-certificates \
